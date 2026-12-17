@@ -6,7 +6,11 @@ const { test } = require("node:test");
 const { setMobileVersion } = require("./set-mobile-version.cjs");
 const { RELEASE_PACKAGE_FILES, setReleaseVersion } = require("./set-release-version.cjs");
 
-const read = (path) => readFileSync(join(__dirname, "..", path), "utf8");
+const read = (path) =>
+  readFileSync(
+    join(__dirname, "..", path.replace(/^workflows\//, "../talos/upstream-workflows/")),
+    "utf8",
+  );
 
 function jobs(path) {
   const body = read(path).split(/^jobs:\n/m)[1];
