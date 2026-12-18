@@ -1,3 +1,5 @@
+<img src="../assets/prod/black-ios-1024.png" width="80" alt="Talos helmet" />
+
 # Talos
 
 Talos is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code).
