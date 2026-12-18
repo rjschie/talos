@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./talos": {
+      "types": "./src/talos.ts",
+      "import": "./src/talos.ts"
+    },
     "./read-aloud": "./src/readAloud.ts",
     "./formatBytes": {
       "types": "./src/formatBytes.ts",

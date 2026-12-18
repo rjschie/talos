@@ -66,10 +66,10 @@ describe("DesktopEnvironment", () => {
         {},
         { VITE_DEV_SERVER_URL: "http://localhost:5173" },
       );
-      const production = yield* makeEnvironment();
+      const production = yield* makeEnvironment({}, { T3CODE_HOME: "/Users/alice/.t3" });
 
-      assert.equal(development.stateDir, "/Users/alice/.t3/dev");
-      assert.equal(production.stateDir, "/Users/alice/.t3/userdata");
+      assert.equal(development.stateDir, "/Users/alice/.talos/dev");
+      assert.equal(production.stateDir, "/Users/alice/.talos/userdata");
     }),
   );
 });

@@ -160,3 +160,5 @@ Read the matching doc before changing code in that area; code review enforces th
 
 - Keep inherited workflows in `talos/upstream-workflows`. Review new workflows before enabling them. Run actionlint on the active workflow and dispatch it with the current stable tag to verify a no-op.
 - `talos/upstream` pins the integrated stable release and peeled commit. Rehearse the sync with consecutive stable releases, a moved tag, a conflict and a failed check. Only a tested merge may advance main.
+- Talos defaults live in `packages/shared/src/talos.ts`. Keep server and desktop homes, ports, service units, CLI shims and link schemes independent of T3. Run the desktop environment, launcher, pairing and mobile config tests after merges. Smoke-test with a temporary HOME and conflicting T3CODE_HOME and T3CODE_PORT. Only Talos may write its own profile.
+- Keep the Expo project disconnected from upstream signing, app links and OTA updates. Check production, preview and development bundle IDs plus widget and sharing groups before a native build.
