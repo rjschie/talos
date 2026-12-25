@@ -79,6 +79,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: candidate
@@ -87,7 +91,8 @@ jobs:
           git fetch "$RUNNER_TEMP/candidate.bundle" HEAD
           git checkout --detach "${{ needs.prepare.outputs.candidate }}"
       - uses: ./.github/actions/setup-ci-deps
-      - run: vp run check:changed "$GITHUB_SHA"
+      - run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+      - run: vp run check:changed "$GITHUB_SHA" --timeout 3600
       - run: node --test .github/scripts/workflow-credentials.test.cjs
       - name: Launch packaged Linux server
         run: |
