@@ -57,6 +57,10 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git merge --no-ff --no-commit "$incoming"
+          git diff --cached --no-renames --diff-filter=A --name-only -z HEAD -- .github/workflows |
+            while IFS= read -r -d '' workflow; do
+              git mv -- "$workflow" talos/upstream-workflows/
+            done
           git diff --exit-code HEAD -- .github/workflows talos/upstream
           echo "$TAG $incoming" > talos/upstream
           git add talos/upstream
