@@ -163,3 +163,4 @@ Read the matching doc before changing code in that area; code review enforces th
 
 - Keep inherited workflows in `talos/upstream-workflows`. Review new workflows before enabling them. Run actionlint on the active workflow and dispatch it with the current stable tag to verify a no-op.
 - `talos/upstream` pins the integrated stable release and peeled commit. Rehearse the sync with consecutive stable releases, a moved tag, a conflict and a failed check. Only a tested merge may advance main.
+- After each significant fork separation change, run `node talos/replay.cjs` against the last five stable upgrades. Stage changes first. Investigate both merge conflicts and failed overlay checks. Keep product changes under `talos/` and build in a disposable checkout as described in `talos/README.md`.

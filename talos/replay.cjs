@@ -1,0 +1,101 @@
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const assert = require("node:assert/strict");
+
+const { apply, roots } = require("./overlay.cjs");
+const staged = execFileSync("git", ["write-tree"], { encoding: "utf8" }).trim();
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "talos-replay-"));
+const env = {
+  ...process.env,
+  GIT_INDEX_FILE: path.join(temp, "index"),
+  GIT_AUTHOR_NAME: "Replay",
+  GIT_COMMITTER_NAME: "Replay",
+  GIT_AUTHOR_EMAIL: "replay@example.invalid",
+  GIT_COMMITTER_EMAIL: "replay@example.invalid",
+};
+function git(...args) {
+  return execFileSync("git", args, {
+    env,
+    encoding: "utf8",
+    maxBuffer: 32 * 1024 * 1024,
+  }).trimEnd();
+}
+function commit(tree) {
+  return git("commit-tree", tree, "-m", "Disposable replay");
+}
+function merge(base, left, right, label) {
+  try {
+    return git(
+      "merge-tree",
+      "--write-tree",
+      "--name-only",
+      "--merge-base=" + base,
+      left,
+      right,
+    ).split("\n")[0];
+  } catch (error) {
+    if (error.status !== 1) throw error;
+    const conflicts = error.stdout.split("\n\n")[0].split("\n").slice(1);
+    throw new Error(label + ": " + conflicts.length + " conflicts\n" + conflicts.join("\n"), {
+      cause: error,
+    });
+  }
+}
+function archive(tree) {
+  git("read-tree", tree);
+  for (const entry of git("ls-files", "-s", "README.md", ".github/workflows").split("\n")) {
+    if (!entry) continue;
+    const [info, file] = entry.split("\t");
+    if (file === ".github/workflows/talos-sync.yml") continue;
+    const dest =
+      file === "README.md"
+        ? "talos/upstream-README.md"
+        : "talos/upstream-workflows/" + path.basename(file);
+    const [mode, oid] = info.split(" ");
+    git("update-index", "--force-remove", "--", file);
+    git("update-index", "--add", "--cacheinfo", mode, oid, dest);
+  }
+  return commit(git("write-tree"));
+}
+
+try {
+  const lines = fs.readFileSync("talos/releases", "utf8").trim().split("\n");
+  assert.equal(lines.length, 6);
+  assert.equal(lines.at(-1), fs.readFileSync("talos/upstream", "utf8").trim());
+  const releases = lines.map((line) => {
+    assert.match(line, /^v\d+\.\d+\.\d+ [0-9a-f]{40}$/);
+    const [tag, sha] = line.split(" ");
+    if (git("tag", "-l", tag))
+      assert.equal(git("rev-parse", tag + "^{commit}"), sha, "Moved tag " + tag);
+    return { tag, sha };
+  });
+  const current = commit(staged);
+  const latest = releases.at(-1).sha;
+  // Transplant the current fork onto the oldest release, keeping each release's own workflows.
+  let fork = commit(merge(archive(latest), archive(releases[0].sha), current, "seed"));
+  for (const [i, { tag, sha }] of releases.entries()) {
+    if (i) {
+      const previous = releases[i - 1];
+      git("merge-base", "--is-ancestor", previous.sha, sha);
+      assert.notEqual(previous.sha, sha);
+      fork = archive(merge(previous.sha, fork, sha, tag));
+      assert.equal(git("diff", "--name-only", current, fork, "--", ".github/workflows"), "");
+      console.log(previous.tag + " -> " + tag + ": 0 conflicts");
+    }
+    git("read-tree", fork);
+    const dir = path.join(temp, tag);
+    const files = git("ls-files", "-z", "--", ...roots);
+    execFileSync("git", ["checkout-index", "--prefix=" + dir + "/", "-z", "--stdin"], {
+      env,
+      input: files,
+    });
+    apply(dir, files.split("\0"));
+    console.log(tag + ": identity checks passed");
+    fs.rmSync(dir, { recursive: true });
+  }
+  assert.equal(git("diff", "--name-only", current, fork), "", "Replay diverged from current fork");
+} finally {
+  fs.rmSync(temp, { recursive: true, force: true });
+}

@@ -3,14 +3,32 @@ on:
   schedule:
     - cron: "23 5 * * *"
   workflow_dispatch:
+  push:
+    branches: ["talos/**"]
 
 permissions:
   contents: read
 concurrency:
-  group: talos-sync
+  group: talos-sync-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  replay:
+    if: github.repository == 'rjschie/talos' && startsWith(github.ref, 'refs/heads/talos/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - name: Replay five stable upgrades
+        run: node talos/replay.cjs | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
   prepare:
     if: github.repository == 'rjschie/talos' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -61,9 +79,11 @@ jobs:
             while IFS= read -r -d '' workflow; do
               git mv -- "$workflow" talos/upstream-workflows/
             done
-          git diff --exit-code HEAD -- .github/workflows talos/upstream
+          git diff --exit-code HEAD -- .github/workflows talos/upstream talos/releases
           echo "$TAG $incoming" > talos/upstream
-          git add talos/upstream
+          tail -n 5 talos/releases > "$RUNNER_TEMP/releases"
+          cat "$RUNNER_TEMP/releases" talos/upstream > talos/releases
+          git add talos/upstream talos/releases
           git commit -m "chore: integrate upstream $TAG"
           git bundle create "$RUNNER_TEMP/candidate.bundle" HEAD "^$GITHUB_SHA"
           echo "candidate=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -98,6 +118,17 @@ jobs:
       - run: node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
       - run: vp run check:changed "$GITHUB_SHA" --timeout 3600
       - run: node --test .github/scripts/workflow-credentials.test.cjs
+      - name: Replay five stable upgrades
+        run: node talos/replay.cjs | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - name: Prepare and test Talos in the disposable checkout
+        run: |
+          node talos/prepare.cjs
+          vp run i18n:check
+          vp test run apps/desktop/src/app/Desktop{CliCommand,CliShim,Environment,UserData}.test.ts \
+            apps/server/src/cli/{install,invocation,service,uninstall}.test.ts \
+            apps/server/src/cloud/{bootService,pinnedRuntime}.test.ts apps/server/src/serviceLauncher.test.ts \
+            packages/ssh/src/tunnel.test.ts packages/shared/src/remote.test.ts scripts/install.test.ts
       - name: Launch packaged Linux server
         run: |
           version=$(jq -r .version apps/server/package.json)

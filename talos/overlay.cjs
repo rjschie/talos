@@ -1,0 +1,288 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const assert = require("node:assert/strict");
+
+const product = {
+  name: "Talos",
+  id: "com.rjschie.talos",
+  command: "talos",
+  home: ".talos",
+  port: 4773,
+  repository: "rjschie/talos",
+};
+const roots = [
+  "apps/desktop",
+  "apps/web",
+  "apps/mobile",
+  "apps/mobile-nitro",
+  "apps/server",
+  "packages",
+  "scripts",
+  "assets",
+  "oxlint-plugin-t3code",
+];
+const sources =
+  /\.(?:[cm]?[jt]sx?|json|html|webmanifest|swift|kt|xml|plist|pbxproj|sh|ps1|entitlements|kts)$/;
+function mobileConfig(source) {
+  return source
+    .replace(/    relyingParty: "clerk.t3.codes",\n/g, "")
+    .replace(/(?:\/\/ Copied thread links.*\n)?const HOSTED_APP_HOST = "app.t3.codes";\n/, "")
+    .replace(/  updates: \{\n[^]*?\n  \},/, "  updates: { enabled: false },")
+    .replace(/    (?:associatedDomains|intentFilters): \[\n[^]*?\n    \],\n/g, "")
+    .replace(
+      /    (?:\/\/ Avoid Personal Team fallback:.*\n    )?appleTeamId: "ARK85ZXQ4Z",/,
+      "    ...(repoEnv.TALOS_APPLE_TEAM_ID ? { appleTeamId: repoEnv.TALOS_APPLE_TEAM_ID } : {}),",
+    )
+    .replace(
+      /      projectId: "d763fcb8-d37c-41ea-a773-b54a0ab4a454",\n|  owner: "pingdotgg",\n/g,
+      "",
+    )
+    .replace('slug: "t3-code"', 'slug: "talos"')
+    .replace(
+      'androidAdaptiveBackgroundColor: "#347FF8"',
+      'androidAdaptiveBackgroundColor: "#123968"',
+    )
+    .replace(
+      'androidAdaptiveBackgroundColor: "#111533"',
+      'androidAdaptiveBackgroundColor: "#302255"',
+    )
+    .replace(
+      'androidAdaptiveBackgroundColor: "#000000"',
+      'androidAdaptiveBackgroundColor: "#101820"',
+    );
+}
+
+function transform(file, source) {
+  const { name, id, home, port, command, repository } = product;
+  // Keep protocol identifiers, workspace imports, archive names and the bundled t3 executable.
+  let text = source
+    .replaceAll("T3 Code", name)
+    .replaceAll("t3code_home", "talos_home")
+    .replace(/\bT3 home\b/g, name + " home")
+    .replace(/\bT3CODE_(HOME|PORT|CLI_PATH|NPM_LAUNCHER_PATH|RELEASE_BASE_URL)\b/g, "TALOS_$1")
+    .replaceAll("com.t3tools.t3code", id)
+    .replaceAll("com.t3tools.T3Code", id)
+    .replace(
+      /\bt3code(?=:(?=\/|["'])|-dev\b|-preview\b|-v2\b|\.service\b|\.adm[xl]|\.mobileconfig|\(\?:-|\(-dev)/g,
+      command,
+    )
+
+    .replace(/\b3773\b/g, String(port))
+    .replace(/(?<=\/|readlink |["'])\.t3(?=\/|["'`} )])/g, home)
+    .replaceAll("https://t3.codes/download", "https://github.com/" + repository + "/releases")
+    .replaceAll(
+      "https://t3.codes/install.",
+      "https://github.com/" + repository + "/releases/latest/download/install.",
+    )
+    .replaceAll("pingdotgg/t3code", repository)
+    .replaceAll("Run t3 to ", "Run talos to ")
+    .replaceAll("Keep using npx t3.", "Use the executable directly.")
+    .replace(/(\\?`)t3(\\?`)/g, "$1talos$2")
+    .replace(
+      /\bt3 (?=service\b|up\b|install\b|uninstall\b|update\b|serve\b|pair\b|doctor\b|--|\$\{(?:input\.subcommand|subcommand)\})/g,
+      command + " ",
+    )
+    .replaceAll("command -v t3 ", "command -v " + command + " ")
+    .replaceAll('resolveCommandPath("t3")', 'resolveCommandPath("talos")');
+  if (
+    /Desktop|snapShot|bootService|app.config|Protocol|[Ll]ink|[Ss]cheme|[Aa]uth|[Pp]air|mobile-native-client|build-desktop-artifact|electron-launcher|mobile-e2e/.test(
+      file,
+    )
+  ) {
+    text = text.replace(/(["'])t3code\1/g, "$1talos$1");
+  }
+  if (/managedPolicy|policyTemplates|\/cli\/policy|bootService/.test(file)) {
+    text = text
+      .replaceAll("T3Tools", "RJSchie")
+      .replaceAll("T3Code", name)
+      .replaceAll("/etc/t3code", "/etc/talos");
+  }
+  // Public launchers live on PATH. Archive entries and npm package manifests keep their upstream names.
+  if (
+    /DesktopCli|wslCliCommand|\/cli\/(install|uninstall|update|invocation)\b|pinnedRuntime|\/install\.(sh|ps1|test)/.test(
+      file,
+    )
+  ) {
+    text = text
+      .replace(
+        /(?<=bin_dir\}\/|bin\/|binDir\\|binDir\/|%s|pwd\)\/|alias\/|shadow-dir\/|shadow-file\/)t3\b(?!\.mjs)/g,
+        command,
+      )
+      .replace(/\bt3 (?=command|launcher|at |is already)/g, command + " ")
+      .replaceAll("t3.cmd", "talos.cmd")
+      .replaceAll("t3\\.cmd", "talos\\.cmd")
+      .replace(
+        /(?<=\b(?:bin|binDir|dir|globalBin|dirBin|nonExecBin|customBinDir|scriptDir|otherBin|installBin|linked|launcherAlias|otherWinBin|candidateDir|directBinDir|sameDir|path|aliasDir|home, ".local bin"), ")t3(?=")/g,
+        command,
+      )
+      .replaceAll('resolve("t3")', 'resolve("talos")')
+      .replaceAll('directory || ".", "t3"', 'directory || ".", "talos"')
+      .replaceAll(
+        '        "t3",\n      ),\n      ...recorded',
+        '        "talos",\n      ),\n      ...recorded',
+      )
+      .replaceAll('"talos.cmd" : "t3"', '"talos.cmd" : "talos"')
+      .replaceAll('["talos.cmd", "t3.exe"] : ["t3"]', '["talos.cmd", "talos.exe"] : ["talos"]')
+      .replaceAll('["t3", "update"]', '["talos", "update"]');
+    if (/DesktopCli|wslCliCommand/.test(file))
+      text = text
+        .replace(/(?<=entry\/|entry%\/\}\/|\$dir\/|aliasDir\}\/)t3\b/g, command)
+        .replace(/(?<=directory, |"bin", |: \[)"t3"/g, '"talos"');
+    if (file.includes("install.test"))
+      text = text
+        .replaceAll("))}/t3\\n", "))}/talos\\n")
+        .replaceAll('Bin, "t3.exe"', 'Bin, "talos.EXE"')
+        .replaceAll('Dir, "t3.exe"', 'Dir, "talos.EXE"');
+    if (file.endsWith("/invocation.ts"))
+      text = text.replaceAll('path.join(prefix, "bin/talos")', 'path.join(prefix, "bin/t3")');
+    if (file.includes("invocation.test"))
+      text = text.replaceAll(
+        'const globalBin = path.join(prefix, "bin/talos")',
+        'const globalBin = path.join(prefix, "bin/t3")',
+      );
+  }
+  text = text
+    .replaceAll("t3code-${domain}-", "talos-${domain}-")
+    .replaceAll("t3code-PC-", "talos-PC-")
+    .replaceAll("host t3 ", "host talos ");
+  if (file.endsWith("install.ps1"))
+    text = text
+      .replaceAll("Get-Command t3 ", "Get-Command talos ")
+      .replaceAll("${bold}t3$", "${bold}talos$");
+  if (/binCli\.|\/bin\.ts$/.test(file)) text = text.replaceAll('"t3"', '"talos"');
+  if (/cliVersion|packages\/ssh\/|binCli/.test(file))
+    text = text
+      .replaceAll("t3 v", "talos v")
+      .replaceAll("1mt3\\x1b", "1mtalos\\x1b")
+      .replaceAll('join(bin, "t3")', 'join(bin, "talos")');
+  if (file.includes("invocation.test"))
+    text = text.replaceAll('"PATH=$PATH" t3 browser', '"PATH=$PATH" talos browser');
+  if (file.includes("bootService"))
+    text = text
+      .replaceAll("t3code-PC-", "talos-PC-")
+      .replaceAll("t3code-task.xml", "talos-task.xml");
+  if (file.includes("DesktopUpdates")) text = text.replaceAll('"pingdotgg"', '"rjschie"');
+  if (file.includes("/resources/linux/"))
+    text = text
+      .replaceAll("t3code", "talos-desktop")
+      .replaceAll("com.t3tools", "com.rjschie")
+      .replaceAll("T3 Tools Inc.", "Talos contributors")
+      .replaceAll("https://t3.codes", "https://github.com/" + repository);
+  if (file.startsWith("apps/desktop/"))
+    text = text
+      .replaceAll("snap-shot@t3.codes", "snap-shot@talos.rjschie.github.io")
+      .replaceAll("T3SnapShot", "TalosSnapShot")
+      .replaceAll("com.rjschie.talos.Development", "com.rjschie.talos.dev");
+  if (file.startsWith("apps/mobile-nitro/")) {
+    text = text.replace(
+      /applicationId = "com.t3tools.nitrotrial"/g,
+      'applicationId = "com.rjschie.talos.nitro"',
+    );
+    if (/\.(pbxproj|entitlements|plist)$/.test(file))
+      text = text
+        .replaceAll("com.t3tools.nitrotrial", "com.rjschie.talos.nitro")
+        .replace(
+          /\s*<key>com.apple.developer.associated-domains<\/key>\s*<array>[^]*?<\/array>/g,
+          "",
+        );
+  }
+  text = text
+    .replaceAll("https://t3.codes/mobile", "https://github.com/" + repository + "/releases")
+    .replaceAll("npx t3 triage", "talos triage")
+    .replace(/\bT3 (?=server\b|threads?\b|projects?\b|environments?\b)/g, name + " ")
+    .replace(/\b(Open|in) T3\b(?! Connect| Chat)/g, "$1 Talos")
+    .replaceAll('app: "T3"', 'app: "Talos"')
+    .replace(/\bt3 (?=command\b|triage\b|auth\b|status\b)/g, command + " ");
+  if (file.endsWith("/InstallT3Commands.tsx"))
+    text = text
+      .replace(
+        /      <p [^>]+>macOS, Linux<\/p>[^]*?      <p ([^>]+)>\n        <T>Then/,
+        '      <a className="text-xs underline" href="https://github.com/' +
+          repository +
+          '/releases">Talos</a>\n      <p $1>\n        <T>Then',
+      )
+      .replace(/      <p [^>]+>\n        <T>\n          Skip the install[^]*?<\/p>\n/, "");
+  if (file === "apps/mobile/app.config.ts") text = mobileConfig(text);
+  if (file.endsWith("CompactBrandTitle.tsx"))
+    text = text.replace('WORDMARK_SUFFIX = "Code"', 'WORDMARK_SUFFIX = "Talos"');
+  if (file.endsWith("project.pbxproj"))
+    text = text.replace(/(APP_DISPLAY_NAME = "?)T3Nitro/g, "$1TalosNitro");
+  if (file.includes("build-desktop-artifact")) {
+    text = text
+      .replaceAll('name: "talos"', 'name: "talos-desktop"')
+      .replaceAll('executableName: "talos"', 'executableName: "talos-desktop"')
+      .replaceAll("/usr/share/doc/t3code/", "/usr/share/doc/talos-desktop/")
+      .replaceAll("T3 Tools <hello@t3.codes>", "Talos <rjschie@users.noreply.github.com>")
+      .replaceAll(
+        'homepage: "https://t3.codes"',
+        'homepage: "https://github.com/' + repository + '"',
+      )
+      .replaceAll('author: "T3 Tools"', 'author: "Talos contributors"');
+  }
+  return text;
+}
+
+function apply(dir, files) {
+  const read = (file) => fs.readFileSync(path.join(dir, file), "utf8");
+  const expect = (file, value) =>
+    assert.ok(read(file).includes(value), file + ": missing " + value);
+  for (const file of files) {
+    if (!sources.test(file) || /\/(?:vendor|deps|generated|third-party-licenses)\//.test(file))
+      continue;
+    const target = path.join(dir, file);
+    if (!fs.lstatSync(target).isFile()) continue;
+    const original = read(file);
+    const updated = transform(file, original);
+    if (original !== updated) fs.writeFileSync(target, updated);
+  }
+  const assets = path.join(__dirname, "files");
+  for (const file of fs.readdirSync(assets, { recursive: true })) {
+    const src = path.join(assets, file);
+    if (!fs.statSync(src).isFile()) continue;
+    const destination = file.replace(/\.template$/, "").replaceAll(path.sep, "/");
+    if (!files.includes(destination)) continue;
+    const target = path.join(dir, destination);
+    assert.ok(fs.lstatSync(target).isFile(), destination + ": expected a regular file");
+    fs.copyFileSync(src, target);
+  }
+  const shared = "apps/web/src/components/t3WordmarkPath.ts";
+  if (fs.existsSync(path.join(dir, shared))) {
+    const glyph = read("apps/web/src/components/T3Wordmark.tsx").match(/d="(M[^"]+)"/)[1];
+    fs.writeFileSync(
+      path.join(dir, shared),
+      'export const T3_WORDMARK_VIEWBOX = { x: 20, y: 20, width: 88, height: 88 } as const;\nexport const T3_WORDMARK_PATH = "' +
+        glyph +
+        '";\n',
+    );
+  }
+  const meta = "apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml";
+  if (files.includes(meta))
+    fs.renameSync(
+      path.join(dir, meta),
+      path.join(dir, meta.replace("com.t3tools.t3code", product.id)),
+    );
+  expect("apps/desktop/src/app/DesktopApp.ts", "DEFAULT_DESKTOP_BACKEND_PORT = " + product.port);
+  expect("apps/server/src/cloud/bootService.ts", product.id + ".service");
+  expect("apps/server/src/cli/config.ts", "TALOS_HOME");
+  expect("apps/server/src/cli/config.ts", "TALOS_PORT");
+  expect("apps/server/src/config.ts", "DEFAULT_PORT = " + product.port);
+  expect("apps/server/src/os-jank.ts", product.home);
+  expect("apps/desktop/src/app/DesktopStatePaths.ts", product.home);
+  expect("apps/desktop/src/app/DesktopUserData.ts", "talos-v2");
+  expect("apps/desktop/src/app/DesktopEnvironment.ts", product.id);
+  expect("apps/mobile/app.config.ts", 'scheme: "talos"');
+  expect("apps/mobile/app.config.ts", product.id);
+  assert.doesNotMatch(
+    read("apps/mobile/app.config.ts"),
+    /ARK85ZXQ4Z|d763fcb8|HOSTED_APP_HOST|clerk\.t3\.codes/,
+  );
+  expect("apps/web/index.html", "Talos");
+  expect("packages/ssh/src/tunnel.ts", "command -v talos");
+  expect("packages/shared/src/cliRelease.ts", product.repository);
+  expect("apps/web/src/components/T3Wordmark.tsx", 'viewBox="20 20 88 88"');
+  expect("apps/mobile/src/components/T3Wordmark.tsx", 'accessibilityLabel="Talos"');
+  expect("scripts/install.ps1", 'Join-Path $binDir "talos.cmd"');
+  expect("scripts/install.ps1", 'Join-Path $staging "t3.exe"');
+  expect("scripts/install.sh", "${bin_dir}/talos");
+}
+module.exports = { apply, roots };
