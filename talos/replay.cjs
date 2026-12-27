@@ -45,6 +45,7 @@ function merge(base, left, right, label) {
 }
 function archive(tree) {
   git("read-tree", tree);
+  const moves = [];
   for (const entry of git("ls-files", "-s", "README.md", ".github/workflows").split("\n")) {
     if (!entry) continue;
     const [info, file] = entry.split("\t");
@@ -54,9 +55,10 @@ function archive(tree) {
         ? "talos/upstream-README.md"
         : "talos/upstream-workflows/" + path.basename(file);
     const [mode, oid] = info.split(" ");
-    git("update-index", "--force-remove", "--", file);
-    git("update-index", "--add", "--cacheinfo", mode, oid, dest);
+    moves.push("0 " + "0".repeat(oid.length) + "\t" + file, mode + " " + oid + "\t" + dest);
   }
+  if (moves.length)
+    execFileSync("git", ["update-index", "--index-info"], { env, input: moves.join("\n") + "\n" });
   return commit(git("write-tree"));
 }
 
