@@ -51,7 +51,10 @@ export default {
     const { device, environmentId, threadId, event, expires } = input;
     const now = Math.floor(Date.now() / 1000);
     if (
-      ![device, event].every((x) => typeof x === "string" && hex.test(x)) ||
+      typeof device !== "string" ||
+      !/^([a-f0-9]{2}){1,256}$/.test(device) ||
+      typeof event !== "string" ||
+      !hex.test(event) ||
       ![environmentId, threadId].every((x) => typeof x === "string" && id.test(x)) ||
       !Number.isSafeInteger(expires) ||
       expires <= now ||

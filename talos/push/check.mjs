@@ -10,7 +10,7 @@ const env = {
   APNS_PRIVATE_KEY: privateKey.export({ type: "pkcs8", format: "pem" }),
 };
 const input = {
-  device: "c".repeat(64),
+  device: "c".repeat(160),
   environmentId: "environment",
   threadId: "thread:import:1234",
   expires: Math.floor(Date.now() / 1000) + 100,
@@ -50,7 +50,13 @@ globalThis.fetch = async (url, { headers, body }) => {
   return calls === 1 ? new Response() : Response.json({ reason: "Unregistered" }, { status: 410 });
 };
 NodeAssert.equal(await post(input, "wrong"), 401);
-for (const invalid of [{ expires: 1 }, { text: "private" }, { device: "../" }, { threadId: "a/b" }])
+for (const invalid of [
+  { expires: 1 },
+  { text: "private" },
+  { device: "../" },
+  { device: "abc" },
+  { threadId: "a/b" },
+])
   NodeAssert.equal(await post({ ...input, ...invalid }), 400);
 NodeAssert.equal(calls, 0);
 NodeAssert.equal(await post(input), 204);

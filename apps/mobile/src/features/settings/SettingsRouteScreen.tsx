@@ -193,7 +193,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const workspace = useWorkspaceTabControls();
   const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
   const overflowRows = useOverflowRows();
-  const indexSections = useSettingsIndexSections();
+  const indexSections = [...useSettingsIndexSections()];
   if (Platform.OS === "ios" && !hasCloudPublicConfig()) {
     indexSections.unshift({
       rows: [

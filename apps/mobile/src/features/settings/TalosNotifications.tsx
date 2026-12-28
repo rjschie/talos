@@ -37,7 +37,8 @@ async function update(id: EnvironmentId, enabled: boolean, observed?: string) {
     const device = enabled
       ? (observed ?? (await Notifications.getDevicePushTokenAsync()).data)
       : null;
-    if (enabled && (typeof device !== "string" || !/^[0-9a-f]{64}$/.test(device))) return false;
+    if (enabled && (typeof device !== "string" || !/^([0-9a-f]{2}){1,256}$/.test(device)))
+      return false;
     const result = await Effect.runPromise(
       register.run(appAtomRegistry, { environmentId: id, input: device }),
     );
