@@ -38,6 +38,10 @@ function mobileConfig(source) {
       /      projectId: "d763fcb8-d37c-41ea-a773-b54a0ab4a454",\n|  owner: "pingdotgg",\n/g,
       "",
     )
+    .replace(
+      /"\.\/assets\/splash\/welcome-(light|dark)\.png"/g,
+      '`./assets/splash/welcome${APP_VARIANT === "production" ? "" : "-" + APP_VARIANT}-$1.png`',
+    )
     .replace('slug: "t3-code"', 'slug: "talos"')
     .replace(
       /  androidAdaptiveForeground,\n  androidAdaptiveBackgroundColor: "[^"]+",\n  androidAdaptiveBackgroundImage: "\.\/assets\/android-icon-background-(dev|nightly)\.png",/g,
@@ -258,11 +262,25 @@ function apply(dir, files) {
     const destination = file.replace(/\.template$/, "").replaceAll(path.sep, "/");
     const anchor = destination
       .replace(/\.icon\/Assets\/sentinel\.png$/, ".icon/icon.json")
+      .replace(/welcome-(development|preview)-(light|dark)\.png$/, "welcome-$2.png")
       .replace(/android-icon-foreground-(dev|nightly)\.png$/, "android-icon-foreground.png");
     if (!files.includes(anchor)) continue;
     const target = path.join(dir, destination);
     if (fs.existsSync(target)) assert.ok(fs.lstatSync(target).isFile(), destination);
     fs.copyFileSync(src, target);
+  }
+  const splash = "apps/mobile/assets/splash/";
+  if (files.includes(splash + "welcome-light.png")) {
+    for (const scheme of ["light", "dark"]) {
+      expect("apps/mobile/app.config.ts", "APP_VARIANT}-" + scheme + ".png`");
+      for (const variant of ["", "-development", "-preview"]) {
+        const file = splash + "welcome" + variant + "-" + scheme + ".png";
+        assert.ok(
+          fs.readFileSync(path.join(dir, file)).equals(fs.readFileSync(path.join(assets, file))),
+          file,
+        );
+      }
+    }
   }
   const welcome = "apps/mobile/assets/welcome-motion/";
   if (files.includes(welcome + "light/mark.png")) {
