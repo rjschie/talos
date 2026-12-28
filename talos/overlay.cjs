@@ -214,6 +214,11 @@ function transform(file, source) {
   }
   if (file.includes("build-desktop-artifact")) {
     text = text
+      // Chromium splits the installed Linux sandbox helper path at spaces.
+      .replace(
+        "productName: resolveDesktopProductName(version),",
+        'productName: platform === "linux" ? "Talos" : resolveDesktopProductName(version),',
+      )
       .replace("buildConfig.dmg = {", "buildConfig.dmg = { sign: signed,")
       .replaceAll("T3-Code-", "Talos-")
       .replace(
@@ -284,6 +289,7 @@ function apply(dir, files) {
   expect("apps/server/src/cloud/bootService.ts", product.id + ".service");
   expect("scripts/smoke-desktop-app.ts", "userdata/cli-command-first-launch");
   expect("scripts/build-desktop-artifact.ts", "buildConfig.dmg = { sign: signed,");
+  expect("scripts/build-desktop-artifact.ts", 'productName: platform === "linux" ? "Talos"');
   assert.doesNotMatch(read("scripts/build-desktop-artifact.ts"), /T3-Code-/);
   expect("apps/server/src/cli/config.ts", "TALOS_HOME");
   expect("apps/server/src/cli/config.ts", "TALOS_PORT");
