@@ -1121,7 +1121,7 @@ class EnvironmentConnectHttpApi extends HttpApiGroup.make("connect")
     HttpApiEndpoint.post("talosPush", "/api/talos/push", {
       headers: OptionalBearerHeaders,
       payload: Schema.Struct({
-        device: Schema.NullOr(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))),
+        device: Schema.NullOr(Schema.String.check(Schema.isPattern(/^([0-9a-f]{2}){1,256}$/))),
       }),
       success: Schema.Struct({ enabled: Schema.Boolean }),
       error: EnvironmentHttpCloudErrors,
