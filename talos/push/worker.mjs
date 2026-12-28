@@ -31,7 +31,7 @@ async function providerToken(env, now) {
 }
 
 const reply = (status) => new Response(null, { status });
-const id = /^[a-zA-Z0-9_-]{1,128}$/;
+const id = /^[a-zA-Z0-9_:-]{1,128}$/;
 const hex = /^[a-f0-9]{64}$/;
 
 export default {

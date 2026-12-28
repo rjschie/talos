@@ -12,7 +12,7 @@ const env = {
 const input = {
   device: "c".repeat(64),
   environmentId: "environment",
-  threadId: "thread",
+  threadId: "thread:import:1234",
   expires: Math.floor(Date.now() / 1000) + 100,
   event: "d".repeat(64),
 };
@@ -43,7 +43,10 @@ globalThis.fetch = async (url, { headers, body }) => {
     ),
   );
   NodeAssert.equal(headers["apns-collapse-id"], input.event);
-  NodeAssert.deepEqual(JSON.parse(body).body, { environmentId: "environment", threadId: "thread" });
+  NodeAssert.deepEqual(JSON.parse(body).body, {
+    environmentId: "environment",
+    threadId: "thread:import:1234",
+  });
   return calls === 1 ? new Response() : Response.json({ reason: "Unregistered" }, { status: 410 });
 };
 NodeAssert.equal(await post(input, "wrong"), 401);
