@@ -30,5 +30,9 @@ vp run dist:desktop:artifact --platform mac --arch arm64 --target dmg --build-ve
 codesign --verify --strict release/*.dmg
 xcrun notarytool submit release/*.dmg --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait --output-format json | jq -e '.status=="Accepted"'
 rm -f "$APPLE_API_KEY"
+xcrun stapler staple release/*.dmg
+xcrun stapler validate release/*.dmg
+codesign --verify --strict release/*.dmg
+node talos/refresh-mac-feed.mjs
 spctl -a -t open --context context:primary-signature -vv release/*.dmg
 bash talos/smoke-desktop.sh

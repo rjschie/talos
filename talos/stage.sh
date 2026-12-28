@@ -5,12 +5,12 @@ bash talos/check-release.sh HEAD
 [[ "$COMMIT" == "$(git rev-parse HEAD)" ]]
 read -r upstream revision <talos/upstream
 [[ "$upstream" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$revision" =~ ^[a-f0-9]{40}$ ]]
-mkdir assets
+mkdir release-assets
 for file in incoming/{desktop-*,server-*}/*; do
-  [[ -s "$file" && -f "$file" && ! -L "$file" && ! -e "assets/${file##*/}" ]]
-  mv "$file" assets/
+  [[ -s "$file" && -f "$file" && ! -L "$file" && ! -e "release-assets/${file##*/}" ]]
+  mv "$file" release-assets/
 done
-cd assets
+cd release-assets
 servers=(t3-"$VERSION"-{linux-x64,linux-arm64,darwin-arm64}.tar.gz t3-"$VERSION"-win32-x64.zip)
 installers=(Talos-"$VERSION"-arm64.{zip,dmg} Talos-"$VERSION"-x64.exe)
 feeds=(latest.yml latest-linux.yml latest-mac.yml)
