@@ -33,3 +33,13 @@ node talos/import.cjs "$HOME/.t3/userdata" "$HOME/.talos"
 The command stages the database, committed WAL entries and referenced attachments beside the destination. It publishes them together after validation. If it fails, fix the reported problem and repeat the command. Keep T3 installed until you have checked your history. The import retains existing workspace and worktree paths, so edits to those files affect both apps.
 
 Start Talos to generate a new host identity. Pair devices again and reconnect accounts. Review paused schedules and workflows before resuming them. Recreate webhook credentials and guest links as needed. Project auto-pull and PR watches are off.
+
+## Package a release
+
+Run **Package Talos** on main for a manual build. Stable sync calls the same workflow with the exact commit it promoted. The patch number in 0.2.N counts first-parent commits since the history importer landed. Retrying a commit keeps its version. Server archives retain the internal t3 prefix required by the installer, SSH and WSL.
+
+By default, builds produce short-lived Actions artifacts only. The matrix builds Linux x64 and arm64 servers, Apple Silicon and Windows x64 servers, and desktop installers for Apple Silicon, Windows x64 and Linux x64. Windows embeds the same Linux x64 server. No job changes a running VPS.
+
+For distribution, restrict the GitHub environment `talos-signing` to the main branch. Set its secrets `CSC_LINK` (base64 Developer ID Application P12), `CSC_KEY_PASSWORD`, `APPLE_API_KEY_BASE64` (base64 P8), `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`. Enable the repository variable `TALOS_PUBLISH=true` only when ready for automatic publication. This enables macOS signing and notarization. Windows builds are unsigned.
+
+Publication checks main again, stages a draft, makes the files available on a prerelease, then downloads and verifies the server archives before marking the release latest. Rerun failed jobs on the same commit to resume. A public release is never overwritten. Keep the protected release tag in place.
