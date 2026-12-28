@@ -11,7 +11,7 @@ current() {
   [[ "$(git rev-parse HEAD)" == "$COMMIT" ]]
 }
 current
-cd assets
+cd release-assets
 view() { gh release view "$tag" -R "$repo" --json isDraft,isPrerelease; }
 if ! release=$(view); then
   gh release create "$tag" -R "$repo" --verify-tag --target "$COMMIT" --draft --prerelease \
