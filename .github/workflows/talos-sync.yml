@@ -156,3 +156,11 @@ jobs:
           [[ "$(git rev-parse FETCH_HEAD)" == "$CANDIDATE" ]]
           [[ "$(git rev-parse "$CANDIDATE^1")" == "$GITHUB_SHA" ]]
           git push --force-with-lease="refs/heads/main:$GITHUB_SHA" origin "$CANDIDATE:refs/heads/main"
+
+  package:
+    needs: [prepare, promote]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/talos-release.yml
+    with:
+      commit: ${{ needs.prepare.outputs.candidate }}

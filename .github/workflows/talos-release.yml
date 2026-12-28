@@ -26,6 +26,7 @@ jobs:
     outputs:
       version: ${{ steps.plan.outputs.version }}
       sha: ${{ steps.plan.outputs.sha }}
+      publish: ${{ steps.plan.outputs.publish }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -41,6 +42,7 @@ jobs:
           set -euo pipefail
           git merge-base --is-ancestor 46242a8c95d71efdc8044764bed30bfa35e4da03 HEAD
           n=$(git rev-list --first-parent --count 46242a8c95d71efdc8044764bed30bfa35e4da03..HEAD)
+          echo "publish=${{ github.ref == 'refs/heads/main' && vars.TALOS_PUBLISH == 'true' }}" >> "$GITHUB_OUTPUT"
           echo "version=0.2.$n" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "Talos 0.2.$n from $(git rev-parse HEAD), upstream $(cat talos/upstream)" >> "$GITHUB_STEP_SUMMARY"
@@ -51,15 +53,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, platform: linux, arch: x64, key: linux-x64 }
           - { os: ubuntu-24.04-arm, platform: linux, arch: arm64, key: linux-arm64 }
-          - { os: macos-15, platform: mac, arch: arm64, key: darwin-arm64 }
+          - { os: macos-26, platform: mac, arch: arm64, key: darwin-arm64 }
           - { os: windows-2025, platform: win, arch: x64, key: win32-x64 }
     runs-on: ${{ matrix.os }}
+    environment: ${{ matrix.platform == 'mac' && needs.plan.outputs.publish == 'true' && 'talos-signing' || 'talos-build' }}
     timeout-minutes: 45
     env:
       VERSION: ${{ needs.plan.outputs.version }}
-    steps:
+    steps: &server-steps
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ needs.plan.outputs.sha }}
@@ -85,8 +87,19 @@ jobs:
           binary=t3-resource-monitor
           if [[ "$RUNNER_OS" == Windows ]]; then binary+=.exe; fi
           cp "native/resource-monitor/target/$rust/release/$binary" monitor/${{ matrix.key }}/
+      - name: Package server
+        env:
+          SIGN: ${{ matrix.platform == 'mac' && needs.plan.outputs.publish == 'true' }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          if [[ "$SIGN" == true ]]; then source talos/sign-mac.sh server; fi
           node scripts/build-cli-archive.ts --platform ${{ matrix.platform }} --arch ${{ matrix.arch }} --version "$VERSION" --resource-monitor-dir monitor
-          node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "$VERSION"
+      - run: node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "$VERSION"
       - if: matrix.key == 'linux-x64'
         run: cp scripts/install.sh scripts/install.ps1 release-cli/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -96,16 +109,29 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  linux-server:
+    needs: plan
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-24.04, platform: linux, arch: x64, key: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps: *server-steps
+
   desktop:
-    needs: [plan, servers]
+    needs: [plan, linux-server]
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: ubuntu-24.04, platform: linux, arch: x64, target: AppImage }
-          - { os: macos-15, platform: mac, arch: arm64, target: dmg }
+          - { os: macos-26, platform: mac, arch: arm64, target: dmg }
           - { os: windows-2025, platform: win, arch: x64, target: nsis }
     runs-on: ${{ matrix.os }}
+    environment: ${{ matrix.platform == 'mac' && needs.plan.outputs.publish == 'true' && 'talos-signing' || 'talos-build' }}
     timeout-minutes: 60
     env:
       VERSION: ${{ needs.plan.outputs.version }}
@@ -128,17 +154,33 @@ jobs:
         with:
           name: server-linux-x64
           path: wsl-runtime
-      - name: Package desktop
+      - name: Build desktop
         run: |
           set -euo pipefail
           node talos/prepare.cjs
           node .github/scripts/set-release-version.cjs "$VERSION"
           vp run build:desktop:bundle
+      - name: Package desktop
+        env:
+          SIGN: ${{ matrix.platform == 'mac' && needs.plan.outputs.publish == 'true' }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          if [[ "$SIGN" == true ]]; then source talos/sign-mac.sh desktop; fi
           args=()
+          if [[ "$SIGN" == true ]]; then args+=(--signed); fi
           if [[ "$RUNNER_OS" == Windows ]]; then
             args+=(--wsl-runtime "$PWD/wsl-runtime/t3-$VERSION-linux-x64.tar.gz")
           fi
           vp run dist:desktop:artifact --platform ${{ matrix.platform }} --arch ${{ matrix.arch }} --target ${{ matrix.target }} --build-version "$VERSION" --skip-build "${args[@]}"
+          if [[ "$SIGN" == true ]]; then
+            xcrun notarytool submit release/*.dmg --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait --output-format json | jq -e '.status=="Accepted"'
+            spctl -a -t open --context context:primary-signature -vv release/*.dmg
+          fi
       - name: Launch packaged desktop
         run: bash talos/smoke-desktop.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -154,3 +196,50 @@ jobs:
             release/latest*.yml
           if-no-files-found: error
           retention-days: 3
+
+  stage:
+    needs: [plan, desktop, servers, linux-server]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      COMMIT: ${{ needs.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: talos
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: incoming
+          pattern: "{desktop,server}-*"
+      - run: bash talos/stage.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Talos-${{ needs.plan.outputs.version }}
+          path: assets/
+          compression-level: 0
+          retention-days: 3
+
+  publish:
+    needs: [plan, stage]
+    if: needs.plan.outputs.publish == 'true' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    concurrency: talos-publish
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: talos
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Talos-${{ needs.plan.outputs.version }}
+          path: assets
+      - run: bash talos/publish.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          COMMIT: ${{ needs.plan.outputs.sha }}

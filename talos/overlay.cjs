@@ -208,6 +208,10 @@ function transform(file, source) {
   if (file.includes("build-desktop-artifact")) {
     text = text
       .replaceAll("T3-Code-", "Talos-")
+      .replace(
+        'options.platform === "mac" && options.signed\n      ? yield* Effect.try({',
+        'options.platform === "mac" && options.signed && process.env.T3CODE_MACOS_PROVISIONING_PROFILE\n      ? yield* Effect.try({',
+      )
       .replaceAll('name: "talos"', 'name: "talos-desktop"')
       .replaceAll('executableName: "talos"', 'executableName: "talos-desktop"')
       .replaceAll("/usr/share/doc/t3code/", "/usr/share/doc/talos-desktop/")
