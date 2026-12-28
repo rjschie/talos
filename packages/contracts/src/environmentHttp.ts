@@ -1118,6 +1118,16 @@ export class EnvironmentVoiceHttpApi extends HttpApiGroup.make("voice")
 
 class EnvironmentConnectHttpApi extends HttpApiGroup.make("connect")
   .add(
+    HttpApiEndpoint.post("talosPush", "/api/talos/push", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Struct({
+        device: Schema.NullOr(Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/))),
+      }),
+      success: Schema.Struct({ enabled: Schema.Boolean }),
+      error: EnvironmentHttpCloudErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
     HttpApiEndpoint.post("linkProof", "/api/connect/link-proof", {
       headers: OptionalBearerHeaders,
       payload: RelayLinkProofRequest,

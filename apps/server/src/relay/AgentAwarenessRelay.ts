@@ -42,6 +42,8 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
+import { EnvironmentAuth } from "../auth/EnvironmentAuth.ts";
+import { makePush } from "../talos/push.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import {
   AGENT_ACTIVITY_PENDING_REMOVALS_SECRET,
@@ -638,6 +640,9 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
   }).pipe(Effect.uninterruptible, Effect.withSpan("AgentAwarenessRelay.forgetLink"));
 
   const publishThreadUnsafe = Effect.fn("publishThreadUnsafe")(function* (threadId: ThreadId) {
+    yield* notify(threadId).pipe(
+      Effect.catchCause(() => Effect.logWarning("Talos notification unavailable")),
+    );
     const publishAgentActivity = yield* readPublishAgentActivityEnabled;
     if (!publishAgentActivity) {
       yield* cancelPublishRetries;
@@ -994,6 +999,39 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       }
     }
     return pending;
+  });
+
+  const auth = yield* Effect.serviceOption(EnvironmentAuth);
+  const push = makePush(secrets);
+  const notify = Effect.fnUntraced(function* (threadId: ThreadId) {
+    if (Option.isNone(auth) || Option.isNone(yield* secrets.get("talos-push"))) return;
+    const thread = yield* readAwarenessThread(threadId);
+    if (!thread || thread.archivedAt !== null || !isListedThreadLineage(thread.lineage)) return;
+    const environmentId = yield* serverEnvironment.getEnvironmentId;
+    const { state, waitRequestId } = resolveAgentAwarenessRelayPublishSnapshot({
+      environmentId,
+      thread: Option.some(thread),
+      project: yield* projects.getById(thread.projectId),
+      pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
+    });
+    if (!state) return;
+    const terminal = state.phase === "completed" || state.phase === "failed";
+    if (!terminal && state.phase !== "waiting_for_input" && state.phase !== "waiting_for_approval")
+      return;
+    const identity = terminal ? thread.latestRunId : waitRequestId;
+    if (!identity || (terminal && !terminalWorkSinceStart(thread, startedAt))) return;
+    const timestamp =
+      terminal && thread.latestRunCompletedAt
+        ? DateTime.toEpochMillis(thread.latestRunCompletedAt)
+        : Date.parse(state.updatedAt);
+    yield* push({
+      environmentId,
+      threadId,
+      phase: state.phase,
+      identity,
+      timestamp,
+      sessions: auth.value.listSessions(),
+    });
   });
 
   const processThreadPublish = Effect.fnUntraced(function* (threadId: ThreadId) {

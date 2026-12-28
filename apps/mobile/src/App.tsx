@@ -8,6 +8,7 @@ import { useLocale } from "gt-react-native";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AppState, Platform, StatusBar } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { TalosPushRegistration } from "./features/settings/TalosNotifications";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import {
@@ -429,6 +430,7 @@ function AppContent() {
       {hasCloudPublicConfig() ? <ConnectLaunch /> : <SplashScreenCoordinator />}
       <QuickActionsLanguage />
       <SubscriptionUsageCoordinator />
+      {Platform.OS === "ios" && !hasCloudPublicConfig() ? <TalosPushRegistration /> : null}
       <ConnectDeviceApprovalCoordinator />
       <GestureHandlerRootView
         className="flex-1"

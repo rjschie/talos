@@ -1,3 +1,6 @@
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
+import { registerDevice } from "../talos/push.ts";
 import {
   AuthRelayReadScope,
   AuthRelayConfigureScope,
@@ -121,7 +124,20 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const cloudLink = yield* CloudLink.CloudLink;
     const reachability = yield* ConnectReachability.ConnectReachability;
+    const secrets = yield* ServerSecretStore;
     return handlers
+      .handle("talosPush", ({ payload }) =>
+        Effect.gen(function* () {
+          const session = yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          if (!session.proofKeyThumbprint)
+            return yield* new EnvironmentHttpForbiddenError({ message: "Pair this device first." });
+          return yield* registerDevice(secrets, session.sessionId, payload.device).pipe(
+            Effect.catch((cause) =>
+              internalServerError({ message: "Could not save push preference." }, cause),
+            ),
+          );
+        }),
+      )
       .handle("linkProof", ({ payload }) =>
         Effect.gen(function* () {
           yield* requireEnvironmentScope(AuthRelayConfigureScope);
