@@ -207,6 +207,7 @@ function transform(file, source) {
     text = text.replace(/(APP_DISPLAY_NAME = "?)T3Nitro/g, "$1TalosNitro");
   if (file.includes("build-desktop-artifact")) {
     text = text
+      .replaceAll("T3-Code-", "Talos-")
       .replaceAll('name: "talos"', 'name: "talos-desktop"')
       .replaceAll('executableName: "talos"', 'executableName: "talos-desktop"')
       .replaceAll("/usr/share/doc/t3code/", "/usr/share/doc/talos-desktop/")
@@ -269,6 +270,7 @@ function apply(dir, files) {
     );
   expect("apps/desktop/src/app/DesktopApp.ts", "DEFAULT_DESKTOP_BACKEND_PORT = " + product.port);
   expect("apps/server/src/cloud/bootService.ts", product.id + ".service");
+  assert.doesNotMatch(read("scripts/build-desktop-artifact.ts"), /T3-Code-/);
   expect("apps/server/src/cli/config.ts", "TALOS_HOME");
   expect("apps/server/src/cli/config.ts", "TALOS_PORT");
   expect("apps/server/src/config.ts", "DEFAULT_PORT = " + product.port);

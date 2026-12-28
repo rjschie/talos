@@ -1,0 +1,156 @@
+name: Package Talos
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      commit:
+        required: true
+        type: string
+  push:
+    branches: [talos/release-check]
+
+permissions:
+  contents: read
+concurrency:
+  group: talos-package-${{ inputs.commit || github.sha }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    if: github.repository == 'rjschie/talos'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      sha: ${{ steps.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ inputs.commit || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - id: plan
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 46242a8c95d71efdc8044764bed30bfa35e4da03 HEAD
+          n=$(git rev-list --first-parent --count 46242a8c95d71efdc8044764bed30bfa35e4da03..HEAD)
+          echo "version=0.2.$n" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Talos 0.2.$n from $(git rev-parse HEAD), upstream $(cat talos/upstream)" >> "$GITHUB_STEP_SUMMARY"
+
+  servers:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, platform: linux, arch: x64, key: linux-x64 }
+          - { os: ubuntu-24.04-arm, platform: linux, arch: arm64, key: linux-arm64 }
+          - { os: macos-15, platform: mac, arch: arm64, key: darwin-arm64 }
+          - { os: windows-2025, platform: win, arch: x64, key: win32-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y patchelf
+      - name: Build standalone server and bundled web app
+        run: |
+          set -euo pipefail
+          node talos/prepare.cjs
+          node .github/scripts/set-release-version.cjs "$VERSION"
+          vp run build:desktop:bundle
+          node scripts/apply-web-brand-assets.ts production apps/server/dist/client
+          node apps/server/scripts/cli.ts build-exe --verbose
+          rust=$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')
+          cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target "$rust"
+          mkdir -p monitor/${{ matrix.key }}
+          binary=t3-resource-monitor
+          if [[ "$RUNNER_OS" == Windows ]]; then binary+=.exe; fi
+          cp "native/resource-monitor/target/$rust/release/$binary" monitor/${{ matrix.key }}/
+          node scripts/build-cli-archive.ts --platform ${{ matrix.platform }} --arch ${{ matrix.arch }} --version "$VERSION" --resource-monitor-dir monitor
+          node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "$VERSION"
+      - if: matrix.key == 'linux-x64'
+        run: cp scripts/install.sh scripts/install.ps1 release-cli/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: server-${{ matrix.key }}
+          path: release-cli/*
+          if-no-files-found: error
+          retention-days: 3
+
+  desktop:
+    needs: [plan, servers]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, platform: linux, arch: x64, target: AppImage }
+          - { os: macos-15, platform: mac, arch: arm64, target: dmg }
+          - { os: windows-2025, platform: win, arch: x64, target: nsis }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1 imagemagick xvfb
+      - if: runner.os == 'Windows'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: server-linux-x64
+          path: wsl-runtime
+      - name: Package desktop
+        run: |
+          set -euo pipefail
+          node talos/prepare.cjs
+          node .github/scripts/set-release-version.cjs "$VERSION"
+          vp run build:desktop:bundle
+          args=()
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            args+=(--wsl-runtime "$PWD/wsl-runtime/t3-$VERSION-linux-x64.tar.gz")
+          fi
+          vp run dist:desktop:artifact --platform ${{ matrix.platform }} --arch ${{ matrix.arch }} --target ${{ matrix.target }} --build-version "$VERSION" --skip-build "${args[@]}"
+      - name: Launch packaged desktop
+        run: bash talos/smoke-desktop.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.deb
+            release/*.AppImage
+            release/*.exe
+            release/*.blockmap
+            release/latest*.yml
+          if-no-files-found: error
+          retention-days: 3
