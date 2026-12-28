@@ -117,6 +117,7 @@ jobs:
         shell: bash
       - name: Prepare and test Talos in the disposable checkout
         run: |
+          vp test run apps/server/talos/import.test.mjs
           node talos/prepare.cjs
           vp run i18n:check
           vp test run apps/desktop/src/app/Desktop{CliCommand,CliShim,Environment,UserData}.test.ts \
