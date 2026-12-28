@@ -33,5 +33,6 @@ for target in "$app" "$app"/PlugIns/*.appex; do
   fi
   echo "$id" >> "$tmp/ids"
 done
-diff -u <(printf '%s\n' com.rjschie.talos{,.sharing,.widgets}) <(sort "$tmp/ids")
+printf '%s\n' com.rjschie.talos{,.sharing,.widgets} > "$tmp/expected"
+LC_ALL=C sort "$tmp/ids" | diff -u "$tmp/expected" -
 echo "Verified $out/export/Talos.ipa"
