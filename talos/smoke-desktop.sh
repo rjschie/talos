@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset ELECTRON_RUN_AS_NODE
 root=$(mktemp -d)
 check=(node scripts/smoke-desktop-app.ts --artifacts-dir "$root/results" --executable)
 case "$RUNNER_OS" in
@@ -25,6 +26,7 @@ case "$RUNNER_OS" in
     MSYS2_ARG_CONV_EXCL='*' release/*.exe /S "/D=$install"
     exe=$(find "$root/app" -maxdepth 1 -iname 'Talos*.exe' -print -quit)
     test -f "$exe"
+    node scripts/verify-windows-desktop-artifact.ts --app-dir "$install" --arch x64 --build-version "$VERSION"
     "${check[@]}" "$exe"
     ;;
   *) exit 1 ;;
