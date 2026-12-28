@@ -10,7 +10,7 @@ case "$RUNNER_OS" in
     (cd "$root" && "$image" --appimage-extract >/dev/null)
     xvfb-run -a "${check[@]}" "$root/squashfs-root/talos-desktop"
     dpkg-deb -x release/*.deb "$root/deb"
-    deb=$(find "$root/deb/opt" -type f -name talos-desktop -print -quit)
+    deb="$root/deb/opt/Talos/talos-desktop"
     test -x "$deb"
     xvfb-run -a "${check[@]}" "$deb"
     ;;
