@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 : "${VERSION:?}" "${COMMIT:?}"
-[[ "$VERSION" =~ ^0\.2\.[0-9]+$ && "$COMMIT" == "$(git rev-parse HEAD)" ]]
+bash talos/check-release.sh HEAD
+[[ "$COMMIT" == "$(git rev-parse HEAD)" ]]
 read -r upstream revision <talos/upstream
 [[ "$upstream" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$revision" =~ ^[a-f0-9]{40}$ ]]
 mkdir assets

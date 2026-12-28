@@ -34,12 +34,12 @@ The command stages the database, committed WAL entries and referenced attachment
 
 Start Talos to generate a new host identity. Pair devices again and reconnect accounts. Review paused schedules and workflows before resuming them. Recreate webhook credentials and guest links as needed. Project auto-pull and PR watches are off.
 
-## Package a release
+## Release Talos
 
-Run **Package Talos** on main for a manual build. Stable sync calls the same workflow with the exact commit it promoted. The patch number in 0.2.N counts first-parent commits since the history importer landed. Retrying a commit keeps its version. Server archives retain the internal t3 prefix required by the installer, SSH and WSL.
+Push feature work on branches. Pushes to main run validation only. A successful daily upstream sync advances main and creates a stable Talos tag in one atomic push. The first automatic tag is `v0.2.0`. Subsequent syncs increment the patch number of the highest stable Talos tag, including manual tags.
 
-By default, builds produce short-lived Actions artifacts only. The matrix builds Linux x64 and arm64 servers, Apple Silicon and Windows x64 servers, and desktop installers for Apple Silicon, Windows x64 and Linux x64. Windows embeds the same Linux x64 server. No job changes a running VPS.
+To release a batch of your own changes, push a new, higher `vX.Y.Z` tag on the chosen first-parent commit of main. Both annotated and lightweight tags work. The tag authorizes publication. Preview and nightly tags are ignored.
 
-For distribution, restrict the GitHub environment `talos-signing` to the main branch. Set its secrets `CSC_LINK` (base64 Developer ID Application P12), `CSC_KEY_PASSWORD`, `APPLE_API_KEY_BASE64` (base64 P8), `APPLE_API_KEY_ID` and `APPLE_API_ISSUER`. Enable the repository variable `TALOS_PUBLISH=true` only when ready for automatic publication. This enables macOS signing and notarization. Windows builds are unsigned.
+The Mac login agent checks the fork every 15 minutes. If several tags arrive while offline, only the highest stable version ships. It dispatches **Package Talos** for Windows and Linux at the same commit and builds the Apple Silicon server and desktop locally. It retries failures and stops a superseded build before promotion. Windows packages are unsigned. The release includes the upstream pin in BUILD.txt. No job deploys to a running VPS.
 
-Publication checks main again, stages a draft, makes the files available on a prerelease, then downloads and verifies the server archives before marking the release latest. Rerun failed jobs on the same commit to resume. A public release is never overwritten. Keep the protected release tag in place.
+The builder needs Xcode, pnpm, jq, authenticated GitHub CLI access to the fork, Rust 1.95.0 via rustup and one Developer ID Application identity in the login Keychain. Use `~/Library/Application Support/TalosBuilder` for the pinned Node distribution under `node/` and private `signing.json` containing the App Store Connect key ID as `id` and issuer ID as `issuer`. The login Keychain generic password uses service `talos-notary`, the key ID as account and the base64 P8 as value. Run `bash talos/install-mac-agent.sh` from the checkout to install. Check `agent.log` in the builder directory for failures.

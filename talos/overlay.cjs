@@ -214,6 +214,7 @@ function transform(file, source) {
   }
   if (file.includes("build-desktop-artifact")) {
     text = text
+      .replace("buildConfig.dmg = {", "buildConfig.dmg = { sign: signed,")
       .replaceAll("T3-Code-", "Talos-")
       .replace(
         'options.platform === "mac" && options.signed\n      ? yield* Effect.try({',
@@ -282,6 +283,7 @@ function apply(dir, files) {
   expect("apps/desktop/src/app/DesktopApp.ts", "DEFAULT_DESKTOP_BACKEND_PORT = " + product.port);
   expect("apps/server/src/cloud/bootService.ts", product.id + ".service");
   expect("scripts/smoke-desktop-app.ts", "userdata/cli-command-first-launch");
+  expect("scripts/build-desktop-artifact.ts", "buildConfig.dmg = { sign: signed,");
   assert.doesNotMatch(read("scripts/build-desktop-artifact.ts"), /T3-Code-/);
   expect("apps/server/src/cli/config.ts", "TALOS_HOME");
   expect("apps/server/src/cli/config.ts", "TALOS_PORT");
