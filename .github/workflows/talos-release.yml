@@ -31,12 +31,9 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          # Replay needs historical blobs across all five releases.
           fetch-depth: 0
           persist-credentials: false
-          sparse-checkout: |
-            /*
-            !/.repos/
-          sparse-checkout-cone-mode: false
       - id: plan
         env:
           COMMIT: ${{ inputs.commit }}
