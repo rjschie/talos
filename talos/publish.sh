@@ -4,28 +4,28 @@ set -euo pipefail
 repo=rjschie/talos
 tag="v$VERSION"
 [[ "$GITHUB_REPOSITORY" == "$repo" && "$GITHUB_REF" == refs/heads/main ]]
+root=$PWD
 current() {
-  [[ "$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)" == "$COMMIT" ]] || {
-    echo "Main moved. Refusing to advertise a stale release." >&2
-    exit 1
-  }
+  git -C "$root" fetch --no-tags "https://github.com/$repo.git" refs/heads/main
+  (cd "$root" && bash talos/check-release.sh FETCH_HEAD)
+  [[ "$(git rev-parse HEAD)" == "$COMMIT" ]]
 }
 current
 cd assets
-view() { gh release view "$tag" -R "$repo" --json isDraft,isPrerelease,targetCommitish; }
+view() { gh release view "$tag" -R "$repo" --json isDraft,isPrerelease; }
 if ! release=$(view); then
-  gh release create "$tag" -R "$repo" --target "$COMMIT" --draft --prerelease \
+  gh release create "$tag" -R "$repo" --verify-tag --target "$COMMIT" --draft --prerelease \
     --title "Talos $VERSION" --notes-file BUILD.txt
   release=$(view)
 fi
-[[ "$(jq -r .targetCommitish <<<"$release")" == "$COMMIT" ]]
+
 if [[ "$(jq -r .isDraft <<<"$release")" == true ]]; then
   # Upload one at a time. A retry can replace partial draft files, never public binaries.
   for file in *; do gh release upload "$tag" -R "$repo" --clobber "$file"; done
   current
   gh release edit "$tag" -R "$repo" --draft=false --prerelease --latest=false
 fi
-[[ "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" == "$COMMIT" ]]
+current
 # A public prerelease allows unauthenticated checks before the stable feed advances.
 base="https://github.com/$repo/releases/download/$tag"
 verify=$(mktemp -d)
