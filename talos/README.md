@@ -49,3 +49,14 @@ The builder needs Xcode, pnpm, jq, authenticated GitHub CLI access to the fork, 
 From a committed Talos checkout on an Apple Silicon Mac, sign in to the developer team in Xcode. Install the pinned Node version, pnpm and CocoaPods with the Ruby xcodeproj gem. Set `TALOS_APPLE_TEAM_ID` to the signing team ID. Run `bash talos/testflight.sh 0.1.0 1` with the desired marketing version and a fresh build number.
 
 The script generates the production iOS project in a disposable checkout under Library/Caches. It archives the app and both extensions, exports an internal-only IPA and checks the distribution signatures, App Group, production push entitlement, versions and disabled Expo updates. It does not upload, tag or publish. The App Store Connect record must use `com.rjschie.talos`. Remove the printed build directory after retaining the archive and export.
+
+## Private iPhone notifications
+
+Each paired host sends its own alerts. The Worker accepts only hosts with a private key in its allowlist. A host with that key can send generic alerts to any Talos production device token it knows. Never ship a host key in a release.
+
+1. In `talos/push`, run `node check.mjs`. Set the Worker secrets with `wrangler secret put`. Use `APNS_TEAM_ID`, `APNS_KEY_ID`, and `APNS_PRIVATE_KEY` for the production Apple push key in PEM format. The topic must match the iOS bundle ID.
+2. Generate a separate 32-byte random hex string for each host. Set `HOST_KEYS` to the JSON array of approved strings. Use `wrangler deploy`. To revoke a host, remove its entry from the array and update the secret.
+3. On each host, create `userdata/secrets/talos-push.bin` in its private Talos home with owner-only permissions. Put the Worker's HTTPS URL ending in `/v1/push` on line one and that host's key on line two. Keep this file out of backups shared with other hosts.
+4. Pair the TestFlight app directly over Tailscale. In Settings, open Notifications and enable the host. Allow iOS alerts. Lock the phone and finish a turn on that host. Tap the alert to check it opens the original thread. Turn off that host and repeat to verify silence.
+
+Registration needs a connected, key-bound session with thread read access. Turning off alerts removes its token. Revoking the session stops delivery. The Worker forwards a generic alert with environment and thread IDs to Apple. It stores no registration list. Alerts expire after five minutes. Delivery failures appear in host logs and leave the thread intact.
