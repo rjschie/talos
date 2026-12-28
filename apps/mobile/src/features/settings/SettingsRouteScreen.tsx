@@ -194,6 +194,18 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const query = useWorkspaceTabsSelector((state) => state.tabs.settings.query) ?? "";
   const overflowRows = useOverflowRows();
   const indexSections = useSettingsIndexSections();
+  if (Platform.OS === "ios" && !hasCloudPublicConfig()) {
+    indexSections.unshift({
+      rows: [
+        {
+          id: "SettingsNotifications",
+          icon: "bell.badge",
+          label: gt`Notifications`,
+          target: "SettingsNotifications",
+        },
+      ],
+    });
+  }
   const sections = filterSettingsSections(
     [{ rows: overflowRows }, { title: gt`Connections`, rows: props.connections }, ...indexSections],
     query,

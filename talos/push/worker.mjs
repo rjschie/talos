@@ -1,0 +1,95 @@
+const encode = new TextEncoder();
+const base64url = (bytes) =>
+  btoa(String.fromCharCode(...new Uint8Array(bytes)))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/=+$/, "");
+const json = (value) => base64url(encode.encode(JSON.stringify(value)));
+let cached;
+
+async function providerToken(env, now) {
+  if (cached?.key === env.APNS_KEY_ID && now >= cached.time && now - cached.time < 2700)
+    return cached.token;
+  const pem = env.APNS_PRIVATE_KEY.replace(/-----[^-]+-----|\s/g, "");
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    Uint8Array.from(atob(pem), (c) => c.charCodeAt(0)),
+    { name: "ECDSA", namedCurve: "P-256" },
+    false,
+    ["sign"],
+  );
+  const input =
+    json({ alg: "ES256", kid: env.APNS_KEY_ID }) + "." + json({ iss: env.APNS_TEAM_ID, iat: now });
+  const signature = await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" },
+    key,
+    encode.encode(input),
+  );
+  const token = input + "." + base64url(signature);
+  cached = { key: env.APNS_KEY_ID, time: now, token };
+  return token;
+}
+
+const reply = (status) => new Response(null, { status });
+const id = /^[a-zA-Z0-9_-]{1,128}$/;
+const hex = /^[a-f0-9]{64}$/;
+
+export default {
+  async fetch(request, env) {
+    if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/push")
+      return reply(404);
+    const auth = request.headers.get("authorization");
+    if (
+      !env.HOST_KEYS ||
+      !JSON.parse(env.HOST_KEYS).some((k) => hex.test(k) && auth === "Bearer " + k)
+    )
+      return reply(401);
+    const length = Number(request.headers.get("content-length"));
+    if (!length || length > 1024) return reply(413);
+    const input = await request.json().catch(() => null);
+    if (!input || Object.keys(input).length !== 5) return reply(400);
+    const { device, environmentId, threadId, event, expires } = input;
+    const now = Math.floor(Date.now() / 1000);
+    if (
+      ![device, event].every((x) => typeof x === "string" && hex.test(x)) ||
+      ![environmentId, threadId].every((x) => typeof x === "string" && id.test(x)) ||
+      !Number.isSafeInteger(expires) ||
+      expires <= now ||
+      expires > now + 330
+    )
+      return reply(400);
+    const jwt = await providerToken(env, now).catch(() => null);
+    if (!jwt) return reply(503);
+    try {
+      const response = await fetch("https://api.push.apple.com/3/device/" + device, {
+        method: "POST",
+        redirect: "manual",
+        headers: {
+          authorization: "bearer " + jwt,
+          "apns-topic": "com.rjschie.talos",
+          "apns-push-type": "alert",
+          "apns-priority": "10",
+          "apns-expiration": String(expires),
+          "apns-collapse-id": event,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          aps: { alert: { title: "Talos", body: "A thread has an update." }, sound: "default" },
+          body: { environmentId, threadId },
+        }),
+      });
+      if (response.status === 200) return reply(204);
+      const reason = (await response.json().catch(() => null))?.reason;
+      if (
+        reason === "Unregistered" ||
+        reason === "BadDeviceToken" ||
+        reason === "DeviceTokenNotForTopic"
+      )
+        return reply(410);
+      if (reason === "ExpiredProviderToken") cached = undefined;
+      return reply(response.status === 403 ? 503 : 502);
+    } catch {
+      return reply(500);
+    }
+  },
+};
