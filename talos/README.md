@@ -1,5 +1,7 @@
 # Building Talos
 
+On macOS, choose **Run Talos** in the project scripts menu or run `bash talos/run-mac.sh`. It builds the current commit in `~/Library/Caches/TalosDesktop/<commit>` and reuses that build on later launches. Uncommitted edits stay out of the build. Quit Talos before deleting old build directories. Your profile lives separately in `~/.talos` by default.
+
 The tracked app sources follow upstream. Running them directly starts T3 Code. Build Talos from a clean local copy of a committed revision. From the repository root, run
 
 ```sh
