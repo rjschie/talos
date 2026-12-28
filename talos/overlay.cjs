@@ -11,6 +11,7 @@ const product = {
   repository: "rjschie/talos",
 };
 const roots = [
+  ".agents/skills/test-t3-mobile/scripts/pair-client.sh",
   "apps/desktop",
   "apps/web",
   "apps/mobile",
@@ -198,6 +199,7 @@ function transform(file, source) {
           '/releases">Talos</a>\n      <p $1>\n        <T>Then',
       )
       .replace(/      <p [^>]+>\n        <T>\n          Skip the install[^]*?<\/p>\n/, "");
+  if (file.startsWith("scripts/")) text = text.replaceAll("T3CodeDev", name + "Dev");
   if (file === "apps/mobile/app.config.ts") text = mobileConfig(text);
   if (file.endsWith("CompactBrandTitle.tsx"))
     text = text.replace('WORDMARK_SUFFIX = "Code"', 'WORDMARK_SUFFIX = "Talos"');
@@ -276,6 +278,11 @@ function apply(dir, files) {
   expect("apps/desktop/src/app/DesktopEnvironment.ts", product.id);
   expect("apps/mobile/app.config.ts", 'scheme: "talos"');
   expect("apps/mobile/app.config.ts", product.id);
+  const installer = "scripts/mobile-native-client.ts";
+  expect(installer, product.id + ".dev");
+  expect(installer, product.name + "Dev.xcworkspace");
+  expect(installer, '"' + product.name + 'Dev"');
+  expect(installer, product.name + "Dev.app");
   assert.doesNotMatch(
     read("apps/mobile/app.config.ts"),
     /ARK85ZXQ4Z|d763fcb8|HOSTED_APP_HOST|clerk\.t3\.codes/,
