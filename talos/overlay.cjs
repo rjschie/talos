@@ -264,20 +264,38 @@ function apply(dir, files) {
     if (fs.existsSync(target)) assert.ok(fs.lstatSync(target).isFile(), destination);
     fs.copyFileSync(src, target);
   }
+  const welcome = "apps/mobile/assets/welcome-motion/";
+  if (files.includes(welcome + "light/mark.png")) {
+    for (const mark of ["mark.png", "light/mark.png"]) {
+      const file = welcome + mark;
+      assert.ok(
+        fs.readFileSync(path.join(dir, file)).equals(fs.readFileSync(path.join(assets, file))),
+        file,
+      );
+    }
+  }
   for (const channel of ["dev", "nightly"]) {
     const icon = "android-icon-foreground-" + channel + ".png";
     expect("apps/mobile/app.config.ts", icon);
     assert.ok(fs.existsSync(path.join(dir, "apps/mobile/assets", icon)));
   }
+  // Wrapped reflects the glyph around the bottom of its original 94.3941 x 56.96 box.
+  const wrappedMark =
+    "M63 37L66.84 39.56C77.72 42.76 85.4 51.72 86.04 61.32L86.68 65.8L85.4 67.08V76.04Q85.4 79.88 82.2 83.08L71.96 93.32V73.48L83.48 67.72V62.6Q75.16 58.12 66.84 61.96V74.76L63 79.24L59.16 74.76V61.96Q50.84 58.12 42.52 62.6V67.72L54.04 73.48V93.32L43.8 83.08Q40.6 79.88 40.6 76.04V67.08L39.32 65.8L39.96 61.32C40.6 51.72 48.28 42.76 59.16 39.56ZM46.36 64.52H56.6V67.72H46.36ZM69.4 64.52H79.64V67.72H69.4Z";
   const shared = "apps/web/src/components/t3WordmarkPath.ts";
-  if (fs.existsSync(path.join(dir, shared))) {
-    const glyph = read("apps/web/src/components/T3Wordmark.tsx").match(/d="(M[^"]+)"/)[1];
-    fs.writeFileSync(
-      path.join(dir, shared),
-      'export const T3_WORDMARK_VIEWBOX = { x: 20, y: 20, width: 88, height: 88 } as const;\nexport const T3_WORDMARK_PATH = "' +
-        glyph +
-        '";\n',
-    );
+  if (files.includes(shared)) {
+    const original = read(shared).match(/T3_WORDMARK_PATH =\s*"(M[^"]+)"/)[1];
+    for (const file of [
+      shared,
+      "packages/client-runtime/src/state/wrapped.ts",
+      "apps/mobile/src/features/wrapped/wrappedWebBundle.generated.json",
+    ]) {
+      if (!files.includes(file)) continue;
+      const text = read(file);
+      if (!text.includes("T3_WORDMARK_PATH") && !file.endsWith(".json")) continue;
+      expect(file, original);
+      fs.writeFileSync(path.join(dir, file), text.replaceAll(original, wrappedMark));
+    }
   }
   const meta = "apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml";
   if (files.includes(meta))
