@@ -39,16 +39,12 @@ function mobileConfig(source) {
     )
     .replace('slug: "t3-code"', 'slug: "talos"')
     .replace(
-      'androidAdaptiveBackgroundColor: "#347FF8"',
-      'androidAdaptiveBackgroundColor: "#123968"',
-    )
-    .replace(
-      'androidAdaptiveBackgroundColor: "#111533"',
-      'androidAdaptiveBackgroundColor: "#302255"',
+      /  androidAdaptiveForeground,\n  androidAdaptiveBackgroundColor: "[^"]+",\n  androidAdaptiveBackgroundImage: "\.\/assets\/android-icon-background-(dev|nightly)\.png",/g,
+      '  androidAdaptiveForeground: "./assets/android-icon-foreground-$1.png",\n  androidAdaptiveBackgroundColor: "#00001f",\n  androidAdaptiveBackgroundImage: undefined,',
     )
     .replace(
       'androidAdaptiveBackgroundColor: "#000000"',
-      'androidAdaptiveBackgroundColor: "#101820"',
+      'androidAdaptiveBackgroundColor: "#00001f"',
     );
 }
 
@@ -240,10 +236,18 @@ function apply(dir, files) {
     const src = path.join(assets, file);
     if (!fs.statSync(src).isFile()) continue;
     const destination = file.replace(/\.template$/, "").replaceAll(path.sep, "/");
-    if (!files.includes(destination)) continue;
+    const anchor = destination
+      .replace(/\.icon\/Assets\/sentinel\.png$/, ".icon/icon.json")
+      .replace(/android-icon-foreground-(dev|nightly)\.png$/, "android-icon-foreground.png");
+    if (!files.includes(anchor)) continue;
     const target = path.join(dir, destination);
-    assert.ok(fs.lstatSync(target).isFile(), destination + ": expected a regular file");
+    if (fs.existsSync(target)) assert.ok(fs.lstatSync(target).isFile(), destination);
     fs.copyFileSync(src, target);
+  }
+  for (const channel of ["dev", "nightly"]) {
+    const icon = "android-icon-foreground-" + channel + ".png";
+    expect("apps/mobile/app.config.ts", icon);
+    assert.ok(fs.existsSync(path.join(dir, "apps/mobile/assets", icon)));
   }
   const shared = "apps/web/src/components/t3WordmarkPath.ts";
   if (fs.existsSync(path.join(dir, shared))) {
