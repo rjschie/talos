@@ -43,3 +43,9 @@ To release a batch of your own changes, push a new, higher `vX.Y.Z` tag on the c
 The Mac login agent checks the fork every 15 minutes. If several tags arrive while offline, only the highest stable version ships. It dispatches **Package Talos** for Windows and Linux at the same commit and builds the Apple Silicon server and desktop locally. It retries failures and stops a superseded build before promotion. Windows packages are unsigned. The release includes the upstream pin in BUILD.txt. No job deploys to a running VPS.
 
 The builder needs Xcode, pnpm, jq, authenticated GitHub CLI access to the fork, Rust 1.95.0 via rustup and one Developer ID Application identity in the login Keychain. Use `~/Library/Application Support/TalosBuilder` for the pinned Node distribution under `node/` and private `signing.json` containing the App Store Connect key ID as `id` and issuer ID as `issuer`. The login Keychain generic password uses service `talos-notary`, the key ID as account and the base64 P8 as value. Run `bash talos/install-mac-agent.sh` from the checkout to install. Check `agent.log` in the builder directory for failures.
+
+## Build an internal TestFlight candidate
+
+From a committed Talos checkout on an Apple Silicon Mac, sign in to the developer team in Xcode. Install the pinned Node version, pnpm and CocoaPods with the Ruby xcodeproj gem. Set `TALOS_APPLE_TEAM_ID` to the signing team ID. Run `bash talos/testflight.sh 0.1.0 1` with the desired marketing version and a fresh build number.
+
+The script generates the production iOS project in a disposable checkout under Library/Caches. It archives the app and both extensions, exports an internal-only IPA and checks the distribution signatures, App Group, production push entitlement, versions and disabled Expo updates. It does not upload, tag or publish. The App Store Connect record must use `com.rjschie.talos`. Remove the printed build directory after retaining the archive and export.
