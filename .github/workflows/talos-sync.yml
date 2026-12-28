@@ -34,7 +34,7 @@ jobs:
           vp run check:changed "${{ github.event.before }}" --timeout 3600
 
   prepare:
-    if: github.repository == 'rjschie/talos' && github.ref == 'refs/heads/main' && github.event_name != 'push'
+    if: github.repository == 'rjschie/talos' && github.ref == 'refs/heads/main' && github.event_name != 'push' && vars.TALOS_UPSTREAM_SYNC == 'true'
     runs-on: ubuntu-latest
     outputs:
       candidate: ${{ steps.merge.outputs.candidate }}
@@ -145,6 +145,7 @@ jobs:
           node scripts/smoke-cli-archive.ts --archive release-cli/* --expect-version "$version"
 
   promote:
+    if: vars.TALOS_UPSTREAM_SYNC == 'true'
     needs: [prepare, test]
     runs-on: ubuntu-latest
     permissions:
