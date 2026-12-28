@@ -36,7 +36,7 @@ Start Talos to generate a new host identity. Pair devices again and reconnect ac
 
 ## Release Talos
 
-Push feature work on branches. Pushes to main run validation only. A successful daily upstream sync advances main and creates a stable Talos tag in one atomic push. The first automatic tag is `v0.2.0`. Subsequent syncs increment the patch number of the highest stable Talos tag, including manual tags.
+Push feature work on branches. Pushes to main run validation only. Scheduled and manual upstream sync require the repository variable `TALOS_UPSTREAM_SYNC=true`. Leave it unset until the first Talos release has shipped. A successful daily upstream sync advances main and creates a stable Talos tag in one atomic push. The first automatic tag is `v0.2.0`. Subsequent syncs increment the patch number of the highest stable Talos tag, including manual tags.
 
 To release a batch of your own changes, push a new, higher `vX.Y.Z` tag on the chosen first-parent commit of main. Both annotated and lightweight tags work. The tag authorizes publication. Preview and nightly tags are ignored.
 
