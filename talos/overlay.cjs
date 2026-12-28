@@ -205,6 +205,13 @@ function transform(file, source) {
     text = text.replace('WORDMARK_SUFFIX = "Code"', 'WORDMARK_SUFFIX = "Talos"');
   if (file.endsWith("project.pbxproj"))
     text = text.replace(/(APP_DISPLAY_NAME = "?)T3Nitro/g, "$1TalosNitro");
+  if (file === "scripts/smoke-desktop-app.ts") {
+    // The smoke test uses the real login home for Keychain. Never link its temporary CLI there.
+    text = text.replace(
+      "NodeFS.copyFileSync(FIXTURE_DB,",
+      'NodeFS.writeFileSync(NodePath.join(t3Home, "userdata/cli-command-first-launch"), "");\nNodeFS.copyFileSync(FIXTURE_DB,',
+    );
+  }
   if (file.includes("build-desktop-artifact")) {
     text = text
       .replaceAll("T3-Code-", "Talos-")
@@ -274,6 +281,7 @@ function apply(dir, files) {
     );
   expect("apps/desktop/src/app/DesktopApp.ts", "DEFAULT_DESKTOP_BACKEND_PORT = " + product.port);
   expect("apps/server/src/cloud/bootService.ts", product.id + ".service");
+  expect("scripts/smoke-desktop-app.ts", "userdata/cli-command-first-launch");
   assert.doesNotMatch(read("scripts/build-desktop-artifact.ts"), /T3-Code-/);
   expect("apps/server/src/cli/config.ts", "TALOS_HOME");
   expect("apps/server/src/cli/config.ts", "TALOS_PORT");
