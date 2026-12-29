@@ -20,10 +20,12 @@ export function pack(input, output, version) {
     const bytes = NodeFS.readFileSync(NodePath.join(input, path));
     const [magic, contentType] = formats[ext];
     NodeAssert.ok(bytes.subarray(0, magic.length / 2).toString("hex") === magic);
-    const key = hash(bytes);
+    const digest = hash(bytes);
+    // expo-asset looks up images by Metro's file hash in Updates.localAssets.
+    const key = ext === "hbc" ? digest : NodePath.basename(path);
     const fileExtension = "." + ext;
     NodeFS.writeFileSync(NodePath.join(output, key + fileExtension), bytes);
-    return { key, hash: key, fileExtension, contentType };
+    return { key, hash: digest, fileExtension, contentType };
   }
   const payload = {
     launchAsset: asset(bundle, "hbc"),
