@@ -55,7 +55,7 @@ function mobileConfig(source) {
 
 function transform(file, source) {
   const { name, id, home, port, command, repository } = product;
-  // Keep protocol identifiers, workspace imports, archive names and the bundled t3 executable.
+  // Keep protocol identifiers, workspace imports and the bundled t3 executable.
   let text = source
     .replaceAll("T3 Code", name)
     .replaceAll("t3code_home", "talos_home")
@@ -146,6 +146,37 @@ function transform(file, source) {
     .replaceAll("t3code-${domain}-", "talos-${domain}-")
     .replaceAll("t3code-PC-", "talos-PC-")
     .replaceAll("host t3 ", "host talos ");
+  // Only the published filename changes. Windows extracts the original t3- directory.
+  if (file === "packages/shared/src/cliRelease.ts")
+    text = text.replace(
+      "return `t3-${version}-",
+      'const prefix = version === "0.2.0" ? "t3" : "talos";\n  return `${prefix}-${version}-',
+    );
+  if (file === "packages/ssh/src/tunnel.ts")
+    text = text.replace(
+      'T3_ARCHIVE="t3-',
+      'T3_PREFIX=talos\n  if [ "$T3_ARCHIVE_VERSION" = "0.2.0" ]; then T3_PREFIX=t3; fi\n  T3_ARCHIVE="$T3_PREFIX-',
+    );
+  if (file === "scripts/install.sh")
+    text = text.replace(
+      'stem="t3-',
+      'prefix=talos\nif [ "$version" = "0.2.0" ]; then prefix=t3; fi\nstem="${prefix}-',
+    );
+  if (file === "scripts/install.ps1")
+    text = text.replace(
+      '$archive = "$stem.zip"',
+      '$archive = if ($version -eq "0.2.0") { "$stem.zip" } else { "talos-$version-win32-$arch.zip" }',
+    );
+  if (
+    [
+      "apps/server/src/cloud/pinnedRuntime.test.ts",
+      "apps/server/src/cloud/selfUpdate.test.ts",
+      "scripts/install.test.ts",
+    ].includes(file)
+  )
+    text = text
+      .replaceAll("t3-${version}-linux-", "talos-${version}-linux-")
+      .replaceAll("t3-1.1.0-linux-", "talos-1.1.0-linux-");
   if (file === "scripts/install.sh" || file === "scripts/install.ps1") {
     text = text
       .replaceAll("t3 $", "Talos $")
@@ -426,6 +457,10 @@ function apply(dir, files) {
     /ARK85ZXQ4Z|d763fcb8|HOSTED_APP_HOST|clerk\.t3\.codes/,
   );
   expect("apps/web/index.html", "Talos");
+  expect("packages/shared/src/cliRelease.ts", "${prefix}-${version}-${platformKey}");
+  expect("packages/ssh/src/tunnel.ts", "$T3_PREFIX-$T3_ARCHIVE_VERSION-");
+  expect("scripts/install.sh", 'stem="${prefix}-${version}-');
+  expect("scripts/install.ps1", "talos-$version-win32-$arch.zip");
   expect("packages/ssh/src/tunnel.ts", "command -v talos");
   expect("packages/shared/src/cliRelease.ts", product.repository);
   expect("apps/web/src/components/T3Wordmark.tsx", 'viewBox="20 20 88 88"');

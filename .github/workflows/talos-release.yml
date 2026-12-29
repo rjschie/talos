@@ -253,6 +253,10 @@ jobs:
           tag="v$VERSION"
           [[ "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" == "$COMMIT" ]]
           gh run download "$RUN" --dir incoming --pattern 'desktop-*' --pattern 'server-*'
+          for archive in incoming/server-*/t3-"$VERSION"-*; do
+            name=${archive##*/}
+            mv "$archive" "${archive%/*}/talos-${name#t3-}"
+          done
           files=(incoming/desktop-{win,linux}/* incoming/server-{linux-arm64,linux-x64,win32-x64}/*)
           [[ ${#files[@]} == 11 ]]
           [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == true ]]

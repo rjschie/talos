@@ -12,7 +12,7 @@ current() {
 }
 current
 [[ "$(gh release view "$tag" -R "$repo" --json isDraft --jq .isDraft)" == true ]]
-gh release upload "$tag" -R "$repo" --clobber BUILD.txt SHA256SUMS
+gh release upload "$tag" -R "$repo" --clobber SHA256SUMS
 current
 gh release edit "$tag" -R "$repo" --draft=false --prerelease=false --latest
 published=$(gh api "repos/$repo/releases/latest")
