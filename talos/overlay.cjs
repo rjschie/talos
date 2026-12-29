@@ -188,6 +188,12 @@ function transform(file, source) {
       .replace("`Talos ${stage}`", 'stage === "Beta" ? "Talos" : `Talos ${stage}`')
       .replace("`Talos (${stage})`", 'stage === "Beta" ? "Talos" : `Talos (${stage})`');
   }
+  if (/Desktop(?:LinuxUrlHandler|PreReadyPlatform)\.test\.ts$/.test(file))
+    text = text
+      .replaceAll("x-scheme-handler/t3code", "x-scheme-handler/talos")
+      .replaceAll("/opt/Talos/t3code", "/opt/Talos With Spaces/talos-desktop")
+      .replaceAll('"/opt/T3"', '"/opt/Talos"')
+      .replaceAll("com.rjschie.talos/t3code %U", "com.rjschie.talos/talos %U");
   if (file === "apps/web/src/branding.logic.ts")
     text = text.replace(
       'input.stageLabel.trim().toLowerCase() === "latest"',
