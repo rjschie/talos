@@ -2,6 +2,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 
+const [upstreamTag] = fs.readFileSync(path.join(__dirname, "upstream"), "utf8").split(" ");
+assert.match(upstreamTag, /^v\d+\.\d+\.\d+$/);
+const upstreamLabel = "T3 Code " + upstreamTag;
+
 const product = {
   name: "Talos",
   id: "com.rjschie.talos",
@@ -334,6 +338,32 @@ function transform(file, source) {
       )
       .replaceAll('author: "T3 Tools"', 'author: "Talos contributors"');
   }
+  if (file === "apps/web/src/components/settings/AboutVersionTitle.tsx")
+    text = text
+      .replace(
+        "inline-flex items-baseline gap-2",
+        "inline-flex flex-wrap items-baseline gap-x-2 gap-y-1",
+      )
+      .replace("{APP_VERSION}", "Talos {APP_VERSION}")
+      .replace(
+        "</code>",
+        `</code>\n      <span className="text-2xs text-muted-foreground">${upstreamLabel}</span>`,
+      );
+  if (file === "apps/mobile/src/features/settings/SettingsAboutRouteScreen.tsx")
+    text = text
+      .replace(
+        "{versionLabel}</Text>",
+        `Talos {versionLabel}</Text>\n        <Text className="text-sm text-foreground-muted">${upstreamLabel}</Text>`,
+      )
+      .replace(
+        "version: versionLabel",
+        'version: "Talos " + versionLabel + ", ' + upstreamLabel + '"',
+      );
+  if (file === "apps/mobile-nitro/src/features/settings/AboutScreens.tsx")
+    text = text.replace(
+      "detail={t3Platform().appVersion()}",
+      'detail={"Talos " + t3Platform().appVersion() + " · ' + upstreamLabel + '"}',
+    );
   text = require("./project-config.cjs")(file, text);
   return require("./import-overlay.cjs")(file, text);
 }
@@ -456,6 +486,15 @@ function apply(dir, files) {
     read("apps/mobile/app.config.ts"),
     /ARK85ZXQ4Z|d763fcb8|HOSTED_APP_HOST|clerk\.t3\.codes/,
   );
+  for (const file of [
+    "apps/web/src/components/settings/AboutVersionTitle.tsx",
+    "apps/mobile/src/features/settings/SettingsAboutRouteScreen.tsx",
+  ]) {
+    expect(file, upstreamLabel);
+    expect(file, "Talos {");
+  }
+  const nitroAbout = "apps/mobile-nitro/src/features/settings/AboutScreens.tsx";
+  if (fs.existsSync(path.join(dir, nitroAbout))) expect(nitroAbout, upstreamLabel);
   expect("apps/web/index.html", "Talos");
   expect("packages/shared/src/cliRelease.ts", "${prefix}-${version}-${platformKey}");
   expect("packages/ssh/src/tunnel.ts", "$T3_PREFIX-$T3_ARCHIVE_VERSION-");
