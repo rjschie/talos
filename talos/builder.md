@@ -79,6 +79,8 @@ launchctl print "gui/$(id -u)/com.rjschie.talos.builder"
 tail -n 30 "$builder/agent.log"
 ```
 
+After GitHub marks the release as latest, the publisher checks copies in `TalosBuilder/verification` and rehearsal folders for that version. It removes a file only when its name and SHA-256 match an uploaded GitHub asset. It keeps logs, different builds, and iOS archives.
+
 A successful run exits with status 0. An idle agent can show as stopped. After the next release, compare `cat "$builder/completed"` with `bash talos/latest-tag.sh`. To refresh installed scripts, wait for any build to finish, unload the agent, and rerun the installer from an updated main checkout.
 
 ## Upload an internal TestFlight build
