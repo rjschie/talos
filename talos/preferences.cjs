@@ -1,0 +1,176 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const { decodeJsonResult, fromLenientJson } = require("../packages/shared/src/schemaJson.ts");
+const { KeybindingsConfig } = require("../packages/contracts/src/keybindings.ts");
+const {
+  ClientSettingsSchema,
+  ServerSettings,
+  SparseServerSettings,
+} = require("../packages/contracts/src/settings.ts");
+
+// Both documents also hold machine-specific state. New settings must opt in.
+const client = `
+  notificationMode hostRequestNotificationsEnabled inAppNotificationsEnabled notificationsOnlyWhenNeeded
+  favorites providerModelPreferences
+  diffColorScheme chatWidth htmlPreviewWidth usageLimitsShowUsed effortDisplay appearanceContrast
+  panelAnimationDurationMs browserDefaultViewport browserDefaultZoomFactor browserDefaultAppearance
+  browserRecordingFrameRate browserRecordingShowKeyPresses browserRecordingShowMousePresses
+  browserLinkTarget browserSearchEngine browserAutoShowFloatingPreview confirmQuit keepRunningInTray
+  confirmThreadArchive confirmTerminalClose confirmThreadDelete confirmThreadUnpin diffFilesCollapsed
+  diffIgnoreWhitespace diffLayout environmentIdentificationMode glassOpacity fontSizeInterface
+  fontSizePrompt fontSizeCode fontSizeTerminal fontFamilyCode fontFamilyComposer fontFamilySans
+  fontFamilyTerminal fontSmoothing persistComposerContextStrip sharedPanelWidth pullRequestLinksOpenInApp
+  composerRichTextEnabled sendShortcut followUpBehavior sideThreadOpenTarget fileLinkOpenTarget
+  proactivePanelsEnabled showSkillsInSlashMenu boringSidebarEnabled boringSidebarMultilineRows
+  threadPopoutWindowsEnabled toolCallVisibility openThreadsAtLastUserMessage screenReaderAnnouncements
+  screenReaderWindowTitle threadDetailsUsageEnabled threadDetailsItems threadDetailsOrder sidebarRowLayout
+  sidebarRowLayoutSetAt sidebarWorkingShelfEnabled sidebarThreadGroupTint sidebarProjectGroupingMode
+  sidebarProjectSortOrder sidebarThreadSortOrder timestampFormat voiceShortcutMode speechLanguage
+  speechTranslateToEnglish speechCustomWords speechSilenceFiltering speechStreaming speechRemoveFillerWords
+  speechCorrectionWord language snapShotShortcut snapShotPlaySound snapShotSound snapShotFlash
+  snapShotAnimations wordWrap broadcastMode mathRenderingEnabled
+`;
+const server = `
+  favorites providerModelPreferences
+  fastWorktreeCheckout responseStreamingMode keepAwakeWhileAgentsWork speechAcceleration
+  sidebarAutoSettleAfterDays idleCompaction snoozePresets hideTaggedThreads threadGroupsEnabled
+  promptSuggestionsEnabled backgroundCompactionEnabled sidebarAutoSettleKeepPullRequests
+  sidebarAutoSettleOnMerge defaultTheme defaultThemeSetAt defaultAppearance defaultAppearanceSetAt
+  defaultSidebarRowLayout defaultSidebarRowLayoutSetAt defaultThreadEnvMode newWorktreesStartFromOrigin
+  worktreeSubmodules ghqCloneLayout branchNamingMode branchNamePrefix removeAgentCreditsOnMerge
+  sourceControlWritingStyle reviewGuidesEnabled pullRequestMergeMethod
+`;
+
+const documents = [
+  ["client-settings.json", ClientSettingsSchema, client],
+  ["settings.json", ServerSettings, server],
+];
+const marker = "keybindings-migrations";
+const files = [...documents.map(([name]) => name), "keybindings.json", marker];
+
+function regularFile(file) {
+  const info = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!info) return;
+  if (!info.isFile()) throw new Error("Expected a regular file: " + file);
+  return true;
+}
+
+function read(file) {
+  if (regularFile(file)) return fs.readFileSync(file, "utf8");
+}
+
+function decode(schema, value, file) {
+  const result = decodeJsonResult(schema)(JSON.stringify(value));
+  if (result._tag === "Failure") throw new Error("Invalid preferences in " + file);
+  return result.success;
+}
+
+function write(file, value) {
+  regularFile(file);
+  fs.writeFileSync(file, JSON.stringify(value, null, 2) + "\n", { mode: 0o600 });
+}
+
+function manualScripts(scripts, file) {
+  return decode(ServerSettings.fields.defaultProjectScripts, scripts, file).map((script) => ({
+    ...script,
+    runOnWorktreeCreate: false,
+    runOnSettle: false,
+  }));
+}
+
+function mergeScripts(existing, incoming) {
+  const scripts = [...existing];
+  for (const script of incoming) {
+    if (
+      !scripts.some(
+        (current) =>
+          current.id === script.id ||
+          (current.name === script.name && current.command === script.command),
+      )
+    )
+      scripts.push(script);
+  }
+  return scripts;
+}
+
+function projectScripts(settings, id, legacy) {
+  const current = settings.projectSettingsOverrides?.[id]?.defaultProjectScripts;
+  if (current != null) return current;
+  if (Object.hasOwn(settings.projectScriptOverrides ?? {}, id))
+    return settings.projectScriptOverrides[id];
+  if (!settings.projectSettingsFolded && legacy) {
+    const scripts = JSON.parse(legacy);
+    if (scripts.length) return scripts;
+  }
+}
+
+function importActions(incoming, local, projects, file) {
+  const inherited = local.defaultProjectScripts ?? [];
+  if (incoming.defaultProjectScripts?.length) {
+    local.defaultProjectScripts = mergeScripts(
+      inherited,
+      manualScripts(incoming.defaultProjectScripts, file),
+    );
+  }
+  for (const { id, mapped, scripts, existing } of projects) {
+    const actions = projectScripts(incoming, id, scripts);
+    if (actions == null) continue;
+    const current = projectScripts(local, mapped, existing);
+    if (!actions.length && (current != null || inherited.length)) continue;
+    const merged = mergeScripts(current ?? inherited, manualScripts(actions, file));
+    local.projectSettingsOverrides = {
+      ...local.projectSettingsOverrides,
+      [mapped]: { ...local.projectSettingsOverrides?.[mapped], defaultProjectScripts: merged },
+    };
+    local.projectScriptOverrides = { ...local.projectScriptOverrides, [mapped]: merged };
+  }
+}
+
+function importPreferences(source, data, projects = []) {
+  for (const [name, schema, keys] of documents) {
+    const from = path.join(source, name);
+    const to = path.join(data, name);
+    const raw = read(from);
+    if (raw === undefined && (schema !== ServerSettings || !projects.length)) continue;
+    const document = fromLenientJson(SparseServerSettings);
+    const settings = (text, file) => {
+      const doc = decode(document, text, file);
+      const values =
+        schema === ClientSettingsSchema && Object.hasOwn(doc, "settings")
+          ? decode(SparseServerSettings, doc.settings, file)
+          : doc;
+      return { doc, values };
+    };
+    const incoming = settings(raw ?? "{}", from).values;
+    const { doc, values } = settings(read(to) ?? "{}", to);
+    for (const key of keys.trim().split(/\s+/)) {
+      if (Object.hasOwn(incoming, key))
+        values[key] = decode(schema.fields[key], incoming[key], from);
+    }
+    if (schema === ServerSettings) importActions(incoming, values, projects, from);
+    if (doc !== values) doc.settings = values;
+    write(to, doc);
+  }
+
+  const from = path.join(source, "keybindings.json");
+  const raw = read(from);
+  if (raw === undefined) return;
+  write(path.join(data, "keybindings.json"), decode(fromLenientJson(KeybindingsConfig), raw, from));
+  // Replaying migrations can put shortcuts the user removed back into the list.
+  const known = new Set([
+    "thread.next:ctrl+tab",
+    "thread.previous:ctrl+shift+tab",
+    "thread.next:add-ctrl+tab",
+    "thread.previous:add-ctrl+shift+tab",
+    "composer.sendBackground:mod+enter",
+    "thread.steerQueuedMessage:ctrl+enter",
+    "usage.period.month:mod+alt+3",
+    "usage.period.quarter:mod+alt+4",
+  ]);
+  const ids = (read(path.join(source, marker)) ?? "").split(/\r?\n/).filter((id) => known.has(id));
+  const target = path.join(data, marker);
+  regularFile(target);
+  fs.writeFileSync(target, ids.join("\n") + "\n", { mode: 0o600 });
+}
+
+module.exports = { importPreferences, manualScripts, files };

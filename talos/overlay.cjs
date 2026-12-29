@@ -220,6 +220,66 @@ function transform(file, source) {
       .replaceAll('join(bin, "t3")', 'join(bin, "talos")');
   if (file.includes("invocation.test"))
     text = text.replaceAll('"PATH=$PATH" t3 browser', '"PATH=$PATH" talos browser');
+  // The archive and older launchers still need t3.exe. Give the same binary its
+  // Talos name before validation, including on upgrades from a cached install.
+  if (file === "apps/server/src/cloud/pinnedRuntime.ts")
+    text = text
+      .replace('platform === "win32" ? "t3.exe"', 'platform === "win32" ? "talos.exe"')
+      .replace("/^t3(?:\\.exe)?$/i", "/^(?:t3(?:\\.exe)?|talos\\.exe)$/i")
+      .replace(
+        "const installFromArchive =",
+        `const linkWindowsRuntime = (input: PinnedRuntimeInstallInput, dir: string) =>
+  input.fs.link(input.path.join(dir, "t3.exe"), input.path.join(dir, "talos.exe")).pipe(
+    Effect.mapError((cause) => new PinnedRuntimeInstallError({ step: "linking talos.exe", cause })),
+  );
+
+const installFromArchive =`,
+      )
+      .replace(
+        "yield* installFromArchive(input, stagingDir, archive);",
+        '$&\n    if (input.platform === "win32") yield* linkWindowsRuntime(input, stagingDir);',
+      )
+      .replace(
+        /const alreadyPinned =\s+entryExists && Option.isSome\(sentinel\) && sentinel.value.trim\(\) === input.version;/,
+        `const complete = Option.isSome(sentinel) && sentinel.value.trim() === input.version;
+  const legacy = complete && !entryExists && input.platform === "win32" &&
+    (yield* fs.exists(input.path.join(paths.versionDir, "t3.exe")).pipe(
+      Effect.mapError((cause) => new PinnedRuntimeInstallError({ step: "checking t3.exe", cause })),
+    ));
+  if (legacy) yield* linkWindowsRuntime(input, paths.versionDir);
+  const alreadyPinned = complete && (entryExists || legacy);`,
+      );
+  if (file === "apps/server/src/serviceLauncher.ts")
+    text = text
+      .replace('join(localAppData, "t3code", unitName)', 'join(localAppData, "talos", unitName)')
+      .replace(
+        'process.platform === "win32" ? "t3.exe" : "t3"',
+        'process.platform !== "win32" ? "t3" : NodeFS.existsSync(NodePath.join(versionDir, "talos.exe")) ? "talos.exe" : "t3.exe"',
+      )
+      .replace('t3\\.exe" "__service-launcher"', '(?:talos|t3)\\.exe" "__service-launcher"')
+      .replace("${version}${suffix}", '${version}${suffix.replace("t3.exe", "talos.exe")}');
+  if (file.endsWith("/servicePreflight.ts"))
+    text = text.replace("t3(?:\\.exe)?", "(?:t3(?:\\.exe)?|talos\\.exe)");
+  if (file.includes("serviceLauncherClient"))
+    text = text.replaceAll("t3.cmd", "talos.cmd").replaceAll("t3.exe", "talos.exe");
+  if (file === "scripts/install.ps1")
+    text = text
+      .replace(
+        '    & (Join-Path $staging "t3.exe")',
+        '    New-Item -ItemType HardLink -Path (Join-Path $staging "talos.exe") -Target (Join-Path $staging "t3.exe") | Out-Null\n    & (Join-Path $staging "talos.exe")',
+      )
+      .replace(
+        'Step "Setting up the',
+        `if (-not (Test-Path -LiteralPath (Join-Path $targetDir "talos.exe"))) {
+  New-Item -ItemType HardLink -Path (Join-Path $targetDir "talos.exe") -Target (Join-Path $targetDir "t3.exe") | Out-Null
+}
+
+Step "Setting up the`,
+      )
+      .replace("t3\\.exe$", "(?:t3|talos)\\.exe$")
+      .replaceAll("$targetDir 't3.exe'", "$targetDir 'talos.exe'");
+  if (file === "scripts/install.test.ts")
+    text = text.replace('upgrade.target, "t3.exe"', 'upgrade.target, "talos.exe"');
   if (file.includes("bootService"))
     text = text
       .replaceAll("t3code-PC-", "talos-PC-")
@@ -508,7 +568,15 @@ function apply(dir, files) {
     assert.doesNotMatch(read(file), /npm install -g t3@|█|########## ########|~\\\.t3\)/);
   }
   expect("scripts/install.ps1", 'Join-Path $binDir "talos.cmd"');
-  expect("scripts/install.ps1", 'Join-Path $staging "t3.exe"');
+  expect("scripts/install.ps1", '& (Join-Path $staging "talos.exe") --version');
+  expect("apps/server/src/cloud/pinnedRuntime.ts", "yield* linkWindowsRuntime(input, stagingDir)");
+  expect(
+    "apps/server/src/cloud/pinnedRuntime.ts",
+    "yield* linkWindowsRuntime(input, paths.versionDir)",
+  );
+  expect("scripts/install.ps1", "Join-Path $targetDir 'talos.exe'");
+  expect("apps/server/src/cloud/pinnedRuntime.ts", 'platform === "win32" ? "talos.exe"');
+  expect("apps/server/src/serviceLauncher.ts", 'NodePath.join(versionDir, "talos.exe")');
   expect("scripts/install.sh", "${bin_dir}/talos");
 }
 module.exports = { apply, roots, sources, transform };
