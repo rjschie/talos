@@ -20,9 +20,9 @@ The iPhone app is in private TestFlight testing.
 
 ## Bring your history over
 
-Choose **Import from T3 Code** on the welcome screen or in **Settings → About**. Talos backs up your current local profile and replaces its history with a copy of your T3 Code projects, threads, and referenced attachments. Imported automations start paused. You'll need to pair devices again.
+Choose **Import from T3 Code** on the welcome screen or in **Settings → About**. Talos backs up your profile, matches projects by workspace path and adds missing threads with their attachments. Existing Talos threads, settings and pairings stay intact. Imported schedules start paused.
 
-Read the [import instructions](../talos/README.md#import-t3-history-once) before starting. For local builds, follow [Building Talos](../talos/README.md).
+Read the [import instructions](../talos/README.md#import-t3-history) before starting. For local builds, follow [Building Talos](../talos/README.md).
 
 ## License
 

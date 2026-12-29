@@ -16,9 +16,6 @@ function checkStopped(dir, app) {
 }
 
 function checkSource(source, state) {
-  if (fs.existsSync(path.join(state, "imported-from-t3"))) {
-    throw new Error("This profile already contains an import from T3 Code.");
-  }
   if (!fs.existsSync(path.join(source, "statev2.sqlite"))) {
     throw new Error("No T3 Code history found in " + source);
   }
@@ -36,26 +33,15 @@ function checkSource(source, state) {
 }
 
 // Called after DesktopShutdown has released the local server and before relaunch.
-function replaceHistory(source, state) {
+function mergeHistory(source, state) {
   checkSource(source, state);
   checkStopped(state, "Talos");
   const backup = fs.mkdtempSync(path.join(path.dirname(state), "before-t3-"));
   const next = path.join(backup, "staged");
   const previous = path.join(backup, "userdata");
   try {
-    const count = require("./import.cjs").importHistory(source, next);
+    const result = require("./import.cjs").stageMerge(source, state, next);
     const data = path.join(next, "userdata");
-    fs.writeFileSync(path.join(data, "imported-from-t3"), backup, { mode: 0o600 });
-    // Only retain the Talos host's own notification configuration.
-    const key = path.join(state, "secrets", "talos-push.bin");
-    if (fs.existsSync(key)) {
-      if (!fs.lstatSync(path.dirname(key)).isDirectory() || !fs.lstatSync(key).isFile())
-        throw new Error("Unexpected Talos push configuration path.");
-      fs.mkdirSync(path.join(data, "secrets"), { mode: 0o700 });
-      fs.writeFileSync(path.join(data, "secrets", "talos-push.bin"), fs.readFileSync(key), {
-        mode: 0o600,
-      });
-    }
     checkStopped(state, "Talos");
     fs.renameSync(state, previous);
     try {
@@ -68,11 +54,11 @@ function replaceHistory(source, state) {
       }
       throw error;
     }
-    return { backup, count };
+    return { backup, ...result };
   } finally {
     fs.rmSync(next, { recursive: true, force: true });
     if (!fs.existsSync(previous)) fs.rmdirSync(backup);
   }
 }
 
-module.exports = { checkSource, replaceHistory };
+module.exports = { checkSource, mergeHistory };

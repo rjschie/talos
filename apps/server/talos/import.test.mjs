@@ -7,10 +7,10 @@ import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Sqlite from "@t3tools/shared/nodeSqliteClient";
 import { runMigrations } from "../src/persistence/Migrations.ts";
-import { replaceHistory } from "../../../talos/desktop-import.cjs";
+import { mergeHistory } from "../../../talos/desktop-import.cjs";
 import { importHistory } from "../../../talos/import.cjs";
 
-it.effect("import a WAL snapshot once, without carrying over access or scheduled work", () =>
+it.effect("merge a WAL snapshot repeatedly without replacing local history or access", () =>
   Effect.gen(function* () {
     const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "talos-history-"));
     yield* Effect.addFinalizer(() =>
@@ -32,9 +32,9 @@ it.effect("import a WAL snapshot once, without carrying over access or scheduled
     INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at,auto_pull)
       VALUES('p','Project','/project','[]','now','now',1);
     INSERT INTO orchestration_v2_projection_threads(thread_id,project_id,title,default_provider,runtime_mode,interaction_mode,created_at,updated_at,payload_json)
-      VALUES('t','p','Thread','codex','default','default','now','now','{"guestShare":{"id":"shared"},"pullRequests":[{"watch":{}}]}');
+      VALUES('t','p','Thread','codex','default','default','now','now','{"projectId":"p","guestShare":{"id":"shared"},"pullRequests":[{"watch":{}}]}');
     INSERT INTO orchestration_events(event_id,aggregate_kind,stream_id,stream_version,event_type,occurred_at,actor_kind,payload_json,metadata_json)
-      VALUES('event','thread','t',1,'thread.created','now','user','{"title":"Thread","guestShare":{"id":"shared"}}','{}');
+      VALUES('event','thread','t',1,'thread.created','now','user','{"title":"Thread","projectId":"p","guestShare":{"id":"shared"}}','{}');
     INSERT INTO orchestration_v2_projection_messages(message_id,thread_id,role,streaming,created_at,updated_at,payload_json)
       VALUES('m','t','user',0,'now','now','{"text":"hello","attachments":[{"id":"file1","sizeBytes":4,"type":"file","name":"report.pdf"}]}');
     INSERT INTO auth_pairing_links(id,credential,method,scopes,subject,created_at,expires_at)
@@ -70,29 +70,128 @@ it.effect("import a WAL snapshot once, without carrying over access or scheduled
     NodeFS.mkdirSync(NodePath.join(profile, "secrets"), { recursive: true });
     NodeFS.writeFileSync(NodePath.join(profile, "environment-id"), "old host");
     NodeFS.writeFileSync(NodePath.join(profile, "secrets", "talos-push.bin"), "host key");
-    NodeAssert.throws(() => replaceHistory(source, profile), /Incomplete attachment/);
+    const local = NodePath.join(profile, "statev2.sqlite");
+    yield* runMigrations().pipe(Effect.provide(Sqlite.layer({ filename: local })));
+    const seed = new NodeSqlite.DatabaseSync(local);
+    seed.exec(`
+      INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at,auto_pull)
+        VALUES('mine','Local','/project','[]','now','now',1);
+      INSERT INTO orchestration_v2_projection_threads(thread_id,project_id,title,default_provider,runtime_mode,interaction_mode,created_at,updated_at,payload_json)
+        VALUES('local','mine','Keep me','codex','default','default','now','now','{}');
+      INSERT INTO auth_sessions(session_id,subject,scopes,method,issued_at,expires_at) VALUES('local','user','[]','test','now','later');
+      INSERT INTO orchestration_events(event_id,aggregate_kind,stream_id,stream_version,event_type,occurred_at,actor_kind,payload_json,metadata_json)
+        VALUES('local-event','thread','local',1,'thread.created','now','user','{}','{}');
+    `);
+    seed.close();
+    NodeAssert.throws(() => mergeHistory(source, profile), /Incomplete attachment/);
     NodeAssert.deepEqual(NodeFS.readdirSync(desktop), ["userdata"]);
     NodeAssert.equal(read(profile, "environment-id"), "old host");
     NodeFS.writeFileSync(file, "data");
     const lock = new NodeSqlite.DatabaseSync(NodePath.join(source, "server-owner.sqlite"));
     try {
       lock.exec("BEGIN EXCLUSIVE");
-      NodeAssert.throws(() => replaceHistory(source, profile), /background server/);
+      NodeAssert.throws(() => mergeHistory(source, profile), /background server/);
     } finally {
       lock.close();
     }
-    const { backup, count } = replaceHistory(source, profile);
+    const attachment = NodePath.join(profile, "attachments", "file1.pdf");
+    NodeFS.mkdirSync(NodePath.dirname(attachment));
+    NodeFS.writeFileSync(attachment, "mine");
+    NodeAssert.throws(() => mergeHistory(source, profile), /Conflicting attachment/);
+    NodeAssert.equal(read(attachment), "mine");
+    NodeFS.unlinkSync(attachment);
+    const { backup, count, added } = mergeHistory(source, profile);
+    NodeAssert.equal(added, 1);
     NodeAssert.equal(count, 1);
     NodeAssert.equal(read(backup, "userdata", "environment-id"), "old host");
-    NodeAssert.equal(NodeFS.existsSync(NodePath.join(profile, "environment-id")), false);
+    NodeAssert.equal(read(profile, "environment-id"), "old host");
     NodeAssert.equal(read(profile, "secrets", "talos-push.bin"), "host key");
     NodeAssert.equal(read(profile, "attachments", "file1.pdf"), "data");
-    NodeAssert.throws(() => replaceHistory(source, profile), /already contains/);
+    const previous = new NodeSqlite.DatabaseSync(
+      NodePath.join(backup, "userdata", "statev2.sqlite"),
+      { readOnly: true },
+    );
+    NodeAssert.equal(
+      previous.prepare("SELECT count(*) n FROM orchestration_v2_projection_threads").get().n,
+      1,
+    );
+    previous.close();
+    const edit = new NodeSqlite.DatabaseSync(local);
+    edit.exec(
+      "UPDATE orchestration_v2_projection_threads SET title='My edits' WHERE thread_id='t'",
+    );
+    edit.close();
+    const repeat = mergeHistory(source, profile);
+    NodeAssert.equal(repeat.added, 0);
+    NodeAssert.equal(repeat.skipped, 1);
+    const merged = new NodeSqlite.DatabaseSync(local, { readOnly: true });
+    NodeAssert.deepEqual(
+      merged
+        .prepare(
+          "SELECT title FROM orchestration_v2_projection_threads WHERE project_id='mine' ORDER BY thread_id",
+        )
+        .all()
+        .map((r) => r.title),
+      ["Keep me", "My edits"],
+    );
+    NodeAssert.equal(
+      merged
+        .prepare(
+          "SELECT json_extract(payload_json,'$.projectId') id FROM orchestration_v2_projection_threads WHERE thread_id='t'",
+        )
+        .get().id,
+      "mine",
+    );
+    NodeAssert.equal(
+      merged
+        .prepare(
+          "SELECT json_extract(payload_json,'$.projectId') id FROM orchestration_events WHERE sequence=2",
+        )
+        .get().id,
+      "mine",
+    );
+    NodeAssert.equal(merged.prepare("SELECT count(*) n FROM projection_projects").get().n, 1);
+    NodeAssert.equal(
+      merged.prepare("SELECT title FROM projection_projects WHERE auto_pull=1").get().title,
+      "Local",
+    );
+    NodeAssert.deepEqual(
+      merged
+        .prepare("SELECT session_id FROM auth_sessions")
+        .all()
+        .map((r) => r.session_id),
+      ["local"],
+    );
+    NodeAssert.equal(
+      merged.prepare("SELECT project_id FROM scheduled_tasks WHERE enabled=0").get().project_id,
+      "mine",
+    );
+    merged.close();
     NodeFS.mkdirSync(home);
     NodeAssert.equal(importHistory(source, home), 1);
     NodeAssert.throws(() => importHistory(source, home), /empty Talos home/);
     NodeAssert.deepEqual(NodeFS.readFileSync(filename + "-wal"), wal);
     NodeAssert.equal(db.prepare("SELECT enabled FROM scheduled_tasks").get().enabled, 1);
+    db.exec(`
+      INSERT INTO projection_projects(project_id,title,workspace_root,scripts_json,created_at,updated_at)
+        VALUES('next','New project','/new','[]','now','now');
+      INSERT INTO orchestration_v2_projection_threads(thread_id,project_id,title,default_provider,runtime_mode,interaction_mode,created_at,updated_at,payload_json)
+        VALUES('new','next','New thread','codex','default','default','now','now','{}');
+    `);
+    NodeFS.unlinkSync(file);
+    const incremental = mergeHistory(source, profile);
+    NodeAssert.equal(incremental.added, 1);
+    NodeAssert.equal(incremental.skipped, 1);
+    const updated = new NodeSqlite.DatabaseSync(local, { readOnly: true });
+    NodeAssert.equal(
+      updated
+        .prepare(
+          "SELECT p.title FROM projection_projects p JOIN orchestration_v2_projection_threads USING(project_id) WHERE thread_id='new'",
+        )
+        .get().title,
+      "New project",
+    );
+    updated.close();
     const data = NodePath.join(home, "userdata");
     NodeAssert.deepEqual(NodeFS.readdirSync(data).sort(), ["attachments", "statev2.sqlite"]);
     NodeAssert.deepEqual(NodeFS.readdirSync(NodePath.join(data, "attachments")).sort(), [
@@ -117,12 +216,13 @@ it.effect("import a WAL snapshot once, without carrying over access or scheduled
     );
     NodeAssert.deepEqual(
       JSON.parse(one("SELECT payload_json FROM orchestration_v2_projection_threads").payload_json),
-      { pullRequests: [{}] },
+      { projectId: "p", pullRequests: [{}] },
     );
     NodeAssert.deepEqual(
       JSON.parse(one("SELECT payload_json FROM orchestration_events").payload_json),
       {
         title: "Thread",
+        projectId: "p",
       },
     );
     NodeAssert.equal(

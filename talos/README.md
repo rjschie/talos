@@ -28,15 +28,17 @@ Stage the fork changes and run `node talos/replay.cjs` from the repository root 
 
 Pushes to `talos/**` branches also run the replay with read-only permissions. Daily sync rotates `releases` when it pins a new stable release. CI runs the replay before building the candidate. Historical checks cover source transformations. Only the newest candidate gets dependency installation, translation regeneration, runtime tests and a Linux package smoke test. Never resolve a conflict by accepting an upstream workflow into the active workflow directory.
 
-## Import T3 history once
+## Import T3 history
 
 On the computer with your T3 Code history, finish active work in both apps. Quit T3 Code and stop any separate T3 Code or Talos servers. In Talos desktop, choose **Import from T3 Code** on Welcome or in **Settings → About**. Select **Import and restart** to confirm.
 
-Talos copies projects, threads and referenced attachments from `~/.t3/userdata`. It backs up the current local Talos profile under `~/.talos/before-t3-*/userdata` and replaces it with the imported history. It keeps the Talos push configuration. The two histories stay separate. The confirmation shows the backup location. You can import once per profile. If copying fails, fix the reported problem and retry.
+Talos backs up your profile under `~/.talos/before-t3-*/userdata`. It reads `~/.t3/userdata`, matches projects by workspace path and creates missing projects. It adds new threads and their referenced attachments. Your Talos settings, identity, pairings and existing threads stay intact. T3 credentials and pairings stay in T3.
+
+You can repeat the import. Talos skips threads it already has by ID, including any messages added to those threads later in T3. Continue each imported conversation in Talos. The confirmation shows the thread counts and backup location. If an attachment conflicts or validation fails, fix the reported problem and retry.
 
 ### Command line alternative
 
-Use the Talos source checkout with its dependencies installed and the repository's Node version. Finish or cancel active runs, quit both apps and stop their background servers. Use your own trusted T3 data on the same machine. The importer expects a T3 userdata directory at SQLite migration 185 and a new or empty Talos home.
+Use the Talos source checkout with its dependencies installed and the repository's Node version. Finish or cancel active runs, quit both apps and stop their background servers. Use your own trusted T3 data on the same machine. The importer expects a T3 userdata directory at SQLite migration 185 and either an existing Talos profile at the same migration or a new or empty Talos home.
 
 ```sh
 node talos/import.cjs "$HOME/.t3/userdata" "$HOME/.talos"
@@ -44,7 +46,7 @@ node talos/import.cjs "$HOME/.t3/userdata" "$HOME/.talos"
 
 The command stages the database, committed WAL entries and referenced attachments beside the destination. It publishes them together after validation. If it fails, fix the reported problem and repeat the command. Keep T3 installed until you have checked your history. The import retains existing workspace and worktree paths, so edits to those files affect both apps.
 
-Start Talos to generate a new host identity. Pair devices again and reconnect accounts. Review paused schedules and workflows before resuming them. Recreate webhook credentials and guest links as needed. Project auto-pull and PR watches are off.
+A new Talos profile generates its own host identity on startup. Pair devices and reconnect accounts there. Review imported schedules before enabling them. Imported workflows remain paused. Recreate webhook credentials and guest links as needed. New projects have auto-pull off and imported threads have PR watches off.
 
 ## Release Talos
 
