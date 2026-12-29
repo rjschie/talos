@@ -9,6 +9,12 @@
       "stopOnSettle": true
     },
     {
+      "name": "Run Talos Dev",
+      "command": "bash talos/run-dev.sh",
+      "icon": "play",
+      "stopOnSettle": true
+    },
+    {
       "name": "Dev",
       "command": "vp run dev",
       "icon": "play",
