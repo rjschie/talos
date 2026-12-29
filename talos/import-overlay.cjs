@@ -20,7 +20,7 @@ export const importT3History = makeIpcMethod({
       return importDialog.showMessageBoxSync({
         type: "warning", title: "Import from T3 Code",
         message: "Import T3 Code history and preferences?",
-        detail: "Finish active work and quit T3 Code first. Talos will restart, back up this profile and add projects, new threads and attachments from " + source + ". Threads already in Talos are skipped, including later T3 messages in them. T3 preferences replace matching settings. T3 keyboard shortcuts replace your shortcut list. Talos adds missing actions with automatic runs off. Commands and preview URLs may contain secrets. Talos keeps its accounts, credentials, permissions and pairings. Imported schedules start paused. T3 Code stays unchanged.",
+        detail: "Finish active work and quit T3 Code first. Talos will restart, back up this profile and add projects, new threads and attachments from " + source + ". Threads already in Talos are skipped, including later T3 messages in them. Talos keeps customized preferences and shortcuts. T3 fills missing settings and replaces stock defaults. Talos adds missing actions with automatic runs off. Commands and preview URLs may contain secrets. Talos keeps its accounts, credentials, permissions and pairings. Imported schedules start paused. T3 Code stays unchanged.",
         buttons: ["Cancel", "Import and restart"], defaultId: 0, cancelId: 0,
       }) === 1;
     });

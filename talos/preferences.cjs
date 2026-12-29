@@ -1,8 +1,15 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { isDeepStrictEqual } = require("node:util");
+const {
+  DEFAULT_KEYBINDINGS,
+  compileResolvedKeybindingRule,
+} = require("../packages/shared/src/keybindings.ts");
 const { decodeJsonResult, fromLenientJson } = require("../packages/shared/src/schemaJson.ts");
 const { KeybindingsConfig } = require("../packages/contracts/src/keybindings.ts");
 const {
+  DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
   ClientSettingsSchema,
   ServerSettings,
   SparseServerSettings,
@@ -42,8 +49,8 @@ const server = `
 `;
 
 const documents = [
-  ["client-settings.json", ClientSettingsSchema, client],
-  ["settings.json", ServerSettings, server],
+  ["client-settings.json", ClientSettingsSchema, client, DEFAULT_CLIENT_SETTINGS],
+  ["settings.json", ServerSettings, server, DEFAULT_SERVER_SETTINGS],
 ];
 const marker = "keybindings-migrations";
 const files = [...documents.map(([name]) => name), "keybindings.json", marker];
@@ -126,8 +133,35 @@ function importActions(incoming, local, projects, file) {
   }
 }
 
+function shortcutContext(rule) {
+  const resolved = compileResolvedKeybindingRule(rule);
+  return JSON.stringify(resolved ? [resolved.shortcut, resolved.whenAst] : [rule.key, rule.when]);
+}
+
+function mergeShortcuts(local, incoming) {
+  const byCommand = (rules) => Map.groupBy(rules, (rule) => rule.command);
+  const stock = byCommand(DEFAULT_KEYBINDINGS);
+  const saved = byCommand(local);
+  const customized = new Set();
+  const reserved = new Set();
+  for (const [command, rules] of saved) {
+    if (isDeepStrictEqual(rules.map(shortcutContext), stock.get(command)?.map(shortcutContext)))
+      continue;
+    customized.add(command);
+    for (const rule of rules) reserved.add(shortcutContext(rule));
+  }
+  const additions = incoming.filter(
+    (rule) => !customized.has(rule.command) && !reserved.has(shortcutContext(rule)),
+  );
+  const replaced = byCommand(additions);
+  if ([...replaced].every(([command, rules]) => isDeepStrictEqual(rules, saved.get(command))))
+    return local;
+  // Later rules take priority when shortcut conditions overlap.
+  return [...additions, ...local.filter((rule) => !replaced.has(rule.command))];
+}
+
 function importPreferences(source, data, projects = []) {
-  for (const [name, schema, keys] of documents) {
+  for (const [name, schema, keys, defaults] of documents) {
     const from = path.join(source, name);
     const to = path.join(data, name);
     const raw = read(from);
@@ -143,8 +177,12 @@ function importPreferences(source, data, projects = []) {
     };
     const incoming = settings(raw ?? "{}", from).values;
     const { doc, values } = settings(read(to) ?? "{}", to);
-    for (const key of keys.trim().split(/\s+/)) {
-      if (Object.hasOwn(incoming, key))
+    const customized = (key) =>
+      Object.hasOwn(values, key) && !isDeepStrictEqual(values[key], defaults[key]);
+    const names = keys.trim().split(/\s+/);
+    const protectedKeys = new Set(names.filter(customized));
+    for (const key of names) {
+      if (Object.hasOwn(incoming, key) && !protectedKeys.has(key.replace(/SetAt$/, "")))
         values[key] = decode(schema.fields[key], incoming[key], from);
     }
     if (schema === ServerSettings) importActions(incoming, values, projects, from);
@@ -155,7 +193,11 @@ function importPreferences(source, data, projects = []) {
   const from = path.join(source, "keybindings.json");
   const raw = read(from);
   if (raw === undefined) return;
-  write(path.join(data, "keybindings.json"), decode(fromLenientJson(KeybindingsConfig), raw, from));
+  const to = path.join(data, "keybindings.json");
+  const config = fromLenientJson(KeybindingsConfig);
+  const local = decode(config, read(to) ?? "[]", to);
+  const incoming = decode(config, raw, from);
+  write(to, decode(KeybindingsConfig, mergeShortcuts(local, incoming), to));
   // Replaying migrations can put shortcuts the user removed back into the list.
   const known = new Set([
     "thread.next:ctrl+tab",
@@ -169,8 +211,8 @@ function importPreferences(source, data, projects = []) {
   ]);
   const ids = (read(path.join(source, marker)) ?? "").split(/\r?\n/).filter((id) => known.has(id));
   const target = path.join(data, marker);
-  regularFile(target);
-  fs.writeFileSync(target, ids.join("\n") + "\n", { mode: 0o600 });
+  const applied = (read(target) ?? "").split(/\r?\n/).filter(Boolean);
+  fs.writeFileSync(target, [...new Set([...applied, ...ids])].join("\n") + "\n", { mode: 0o600 });
 }
 
 module.exports = { importPreferences, manualScripts, files };

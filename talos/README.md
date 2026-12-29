@@ -32,7 +32,7 @@ Pushes to `talos/**` branches also run the replay with read-only permissions. Da
 
 On the computer with your T3 Code history, finish active work in both apps. Quit T3 Code and stop any separate T3 Code or Talos servers. In Talos desktop, choose **Import from T3 Code** on Welcome or in **Settings → About**. Select **Import and restart** to confirm.
 
-Talos backs up your profile under `~/.talos/before-t3-*/userdata`. It reads `~/.t3/userdata`, matches projects by workspace path and creates missing projects. It adds new threads and their referenced attachments. T3 preferences replace matching Talos settings, including fonts, layout, notifications, favorite and hidden models, composer behavior and Git preferences. If T3 has a keyboard shortcut file, it replaces the Talos shortcut list. Repeating the import reapplies these preferences even when there are no new threads.
+Talos backs up your profile under `~/.talos/before-t3-*/userdata`. It reads `~/.t3/userdata`, matches projects by workspace path and creates missing projects. It adds new threads and their referenced attachments. Talos keeps customized preferences and keyboard shortcuts. T3 fills missing settings and replaces values that match the current Talos defaults, even if you chose those defaults yourself. Each import compares the current values, so a previously imported preference that differs from the default also takes priority. Talos keeps custom shortcuts for the same command or the same key combination in the same context.
 
 Talos keeps its credentials, provider accounts, browser profiles, identity, permissions, pairings and existing threads. The importer skips custom search URLs and machine-specific paths.
 

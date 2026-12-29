@@ -40,7 +40,7 @@ test("reimport preferences without transferring accounts, access or unknown fiel
   fs.unlinkSync(path.join(source, "keybindings.json"));
   put(source, "client-settings.json", { language: "fr" });
   importPreferences(source, data);
-  assert.equal(get("client-settings.json").language, "fr");
+  assert.equal(get("client-settings.json").language, "de");
   assert.deepEqual(get("keybindings.json"), [rule]);
 });
 
@@ -99,4 +99,44 @@ test("merge actions by workspace without replacing local commands or enabling au
     legacy: [manual],
   });
   assert.equal(settings.projectSettingsOverrides.old, undefined);
+});
+
+test("customized Talos settings and shortcuts win, stock values accept T3 changes", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "talos-conflicts-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const source = fs.mkdirSync(path.join(root, "source"), { recursive: true });
+  const data = fs.mkdirSync(path.join(root, "data"), { recursive: true });
+  const put = (dir, name, value) => fs.writeFileSync(path.join(dir, name), JSON.stringify(value));
+  const get = (name) => JSON.parse(fs.readFileSync(path.join(data, name), "utf8"));
+  const { DEFAULT_KEYBINDINGS } = require("../packages/shared/src/keybindings.ts");
+  const stock = DEFAULT_KEYBINDINGS.filter((rule) => rule.command === "sidebar.toggle");
+  const custom = { command: "thread.next", key: "ctrl+shift+k", when: "isDesktop" };
+  const imported = { command: "sidebar.toggle", key: "mod+alt+b" };
+  put(data, "keybindings.json", [...stock, custom]);
+  put(source, "keybindings.json", [
+    imported,
+    { ...custom, key: "ctrl+tab" },
+    { command: "thread.previous", key: "Shift+Control+K", when: "isDesktop" },
+  ]);
+  put(data, "settings.json", { fastWorktreeCheckout: true, backgroundCompactionEnabled: false });
+  put(source, "settings.json", { fastWorktreeCheckout: false, backgroundCompactionEnabled: true });
+  put(data, "client-settings.json", { settings: { language: "fr", threadDetailsOrder: ["mine"] } });
+  put(source, "client-settings.json", {
+    language: "de",
+    threadDetailsOrder: ["other"],
+    sendShortcut: "mod-enter",
+  });
+  for (let i = 0; i < 2; i++) {
+    importPreferences(source, data);
+    assert.deepEqual(get("settings.json"), {
+      fastWorktreeCheckout: true,
+      backgroundCompactionEnabled: true,
+    });
+    assert.deepEqual(get("client-settings.json").settings, {
+      language: "fr",
+      threadDetailsOrder: ["mine"],
+      sendShortcut: "mod-enter",
+    });
+    assert.deepEqual(get("keybindings.json"), [imported, custom]);
+  }
 });
