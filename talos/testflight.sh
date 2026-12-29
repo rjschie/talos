@@ -5,8 +5,24 @@ export T3CODE_MOBILE_VERSION=${1:?Supply a version like 0.1.0}
 build=${2:?Supply an increasing build number}
 [[ "$T3CODE_MOBILE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$build" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid iOS version or build number" >&2; exit 1; }
 [[ "$TALOS_APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || { echo "Invalid Apple team ID" >&2; exit 1; }
+umask 077
+store="$HOME/Library/Application Support/TalosBuilder/ios"
+mkdir -p "$store"
+[[ ! -L "$store" ]] || { echo "Expected a local iOS build directory" >&2; exit 1; }
+saved="$store/build$build"
+[[ ! -e "$saved" && ! -L "$saved" ]] || { echo "Build $build already exists" >&2; exit 1; }
+check_number() {
+  local previous number
+  for previous in "$store"/build*; do
+    [[ -d "$previous" && ! -L "$previous" && -d "$previous/Talos.xcarchive" ]] || continue
+    number=${previous##*/build}
+    [[ "$number" =~ ^[1-9][0-9]*$ ]] || continue
+    (( number < build )) || { echo "Choose a build number above $number" >&2; exit 1; }
+  done
+}
+check_number
 out=$(mktemp -d "$HOME/Library/Caches/Talos-iOS.XXXXXXXX")
-echo "Build directory: $out"
+trap 'rm -rf "$out"' EXIT
 git clone --local --no-checkout . "$out/src"
 cd "$out/src"
 git sparse-checkout set --no-cone '/*' '!/.repos/'
@@ -60,3 +76,22 @@ xcodebuild -workspace ios/Talos.xcworkspace -scheme Talos -configuration Release
   CODE_SIGN_STYLE=Automatic \
   CURRENT_PROJECT_VERSION="$build" MARKETING_VERSION="$T3CODE_MOBILE_VERSION" archive
 bash ../../talos/export-ios.sh "$out" "$T3CODE_MOBILE_VERSION" "$build"
+
+cd "$store"
+mkdir "$out/verified"
+mv "$out/Talos.xcarchive" "$out/export" "$out/ExportOptions.plist" "$out/verified/"
+check_number
+mv "$out/verified" "$saved"
+echo "Build directory: $saved"
+
+# Only prune earlier Talos exports after the replacement passed verification.
+for previous in "$store"/build*; do
+  [[ -d "$previous" && ! -L "$previous" ]] || continue
+  number=${previous##*/build}
+  [[ "$number" =~ ^[1-9][0-9]*$ ]] && (( number < build )) || continue
+  archive="$previous/Talos.xcarchive"
+  [[ -d "$archive" && ! -L "$archive" && ! -L "$previous/export" ]] || continue
+  [[ $(plutil -extract ApplicationProperties.CFBundleIdentifier raw "$archive/Info.plist") == com.rjschie.talos ]] || continue
+  [[ $(plutil -extract ApplicationProperties.CFBundleVersion raw "$archive/Info.plist") == "$number" ]] || continue
+  rm -rf "$archive" "$previous/export"
+done
