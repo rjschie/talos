@@ -276,7 +276,7 @@ function transform(file, source) {
       )
       .replaceAll('author: "T3 Tools"', 'author: "Talos contributors"');
   }
-  return text;
+  return require("./import-overlay.cjs")(file, text);
 }
 
 function apply(dir, files) {
@@ -362,6 +362,17 @@ function apply(dir, files) {
   expect("apps/desktop/src/app/DesktopEnvironment.ts", 'stageLabel === "Beta" ? APP_BASE_NAME');
   expect("apps/desktop/src/app/DesktopAppIdentity.ts", "environment.displayName.replace");
   expect("apps/web/src/branding.logic.ts", '["latest", "beta"].includes');
+  for (const file of [
+    "apps/desktop/src/preload.ts",
+    "apps/desktop/src/ipc/DesktopIpcHandlers.ts",
+    "packages/contracts/src/ipc.ts",
+    "apps/web/src/components/settings/SettingsPanels.tsx",
+    "apps/web/src/components/onboarding/WelcomePage.tsx",
+    "apps/web/src/components/onboarding/DesktopSignInStep.tsx",
+  ]) {
+    if (files.includes(file)) expect(file, "importT3History");
+  }
+  expect("apps/desktop/src/app/DesktopLifecycle.ts", "talos-import-history");
   expect("apps/desktop/src/app/DesktopApp.ts", "DEFAULT_DESKTOP_BACKEND_PORT = " + product.port);
   expect("apps/server/src/cloud/bootService.ts", product.id + ".service");
   expect("scripts/smoke-desktop-app.ts", "userdata/cli-command-first-launch");

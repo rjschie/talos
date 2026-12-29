@@ -30,6 +30,12 @@ Pushes to `talos/**` branches also run the replay with read-only permissions. Da
 
 ## Import T3 history once
 
+On the computer with your T3 Code history, finish active work in both apps. Quit T3 Code and stop any separate T3 Code or Talos servers. In Talos desktop, choose **Import from T3 Code** on Welcome or in **Settings → About**. Select **Import and restart** to confirm.
+
+Talos copies projects, threads and referenced attachments from `~/.t3/userdata`. It backs up the current local Talos profile under `~/.talos/before-t3-*/userdata` and replaces it with the imported history. It keeps the Talos push configuration. The two histories stay separate. The confirmation shows the backup location. You can import once per profile. If copying fails, fix the reported problem and retry.
+
+### Command line alternative
+
 Use the Talos source checkout with its dependencies installed and the repository's Node version. Finish or cancel active runs, quit both apps and stop their background servers. Use your own trusted T3 data on the same machine. The importer expects a T3 userdata directory at SQLite migration 185 and a new or empty Talos home.
 
 ```sh
