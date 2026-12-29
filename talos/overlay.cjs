@@ -395,4 +395,4 @@ function apply(dir, files) {
   expect("scripts/install.ps1", 'Join-Path $staging "t3.exe"');
   expect("scripts/install.sh", "${bin_dir}/talos");
 }
-module.exports = { apply, roots };
+module.exports = { apply, roots, sources, transform };
