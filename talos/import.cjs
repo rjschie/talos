@@ -24,7 +24,8 @@ function requireEmpty(home) {
   }
 }
 
-function copyAttachments(db, source, destination) {
+function copyAttachments(db, source, destination, merging) {
+  const filter = (id) => (merging ? id + " IN fresh" : "1");
   const dir = path.join(source, "attachments");
   const info = stat(dir);
   if (info && !info.isDirectory()) throw new Error("Invalid attachments directory");
@@ -38,18 +39,31 @@ function copyAttachments(db, source, destination) {
   }
 
   const target = path.join(destination, "attachments");
-  fs.mkdirSync(target);
+  if (!stat(target)) fs.mkdirSync(target);
+  if (!stat(target).isDirectory()) throw new Error("Invalid Talos attachments directory");
+  const existing = new Map(
+    fs
+      .readdirSync(target)
+      .filter((name) => /^[a-z0-9_-]+\.[a-z0-9]{1,10}$/i.test(name))
+      .map((name) => [name.split(".")[0], name]),
+  );
   const copied = new Set();
   function copy(name) {
     const file = path.join(dir, name);
     const before = fingerprint(file);
-    fs.copyFileSync(file, path.join(target, name), fs.constants.COPYFILE_EXCL);
+    const dest = path.join(target, name);
+    if (fingerprint(dest)) {
+      if (!fs.readFileSync(file).equals(fs.readFileSync(dest)))
+        throw new Error("Conflicting attachment: " + name);
+    } else fs.copyFileSync(file, dest, fs.constants.COPYFILE_EXCL);
     if (before !== fingerprint(file)) throw new Error("Attachment changed: " + name);
   }
   function include(id, size) {
     const name = files.get(id);
     if (!name) throw new Error("Missing attachment: " + id);
     if (!copied.has(id)) {
+      if (existing.has(id) && existing.get(id) !== name)
+        throw new Error("Conflicting attachment: " + id);
       copy(name);
       copied.add(id);
     }
@@ -60,11 +74,11 @@ function copyAttachments(db, source, destination) {
   for (const row of db
     .prepare(`
     SELECT a.value AS attachment FROM orchestration_v2_projection_messages m,
-      json_each(m.payload_json, '$.attachments') a
+      json_each(m.payload_json, '$.attachments') a WHERE ${filter("m.thread_id")}
     UNION ALL SELECT a.value FROM orchestration_v2_projection_turn_items item,
       json_each(item.payload_json,'$.questionAnswer.attachmentsByQuestionId') q,
-      json_each(q.value) a WHERE item.type='user_input_request'
-    UNION ALL SELECT a.value FROM projection_thread_messages m, json_each(m.attachments_json) a
+      json_each(q.value) a WHERE item.type='user_input_request' AND ${filter("item.thread_id")}
+    UNION ALL SELECT a.value FROM projection_thread_messages m, json_each(m.attachments_json) a WHERE ${filter("m.thread_id")}
   `)
     .iterate()) {
     const item = JSON.parse(row.attachment);
@@ -76,7 +90,7 @@ function copyAttachments(db, source, destination) {
   for (const row of db
     .prepare(`
     SELECT thread_id,payload_json FROM orchestration_v2_projection_turn_items
-    WHERE type='dynamic_tool' AND (instr(payload_json,'attachmentId') OR instr(payload_json,'preview_recording_stop'))
+    WHERE ${filter("thread_id")} AND type='dynamic_tool'  AND (instr(payload_json,'attachmentId') OR instr(payload_json,'preview_recording_stop'))
   `)
     .iterate()) {
     for (const id of threadHtmlRenderAttachmentIds(row.thread_id, [JSON.parse(row.payload_json)]))
@@ -86,7 +100,7 @@ function copyAttachments(db, source, destination) {
   for (const table of ["orchestration_events", "orchestration_v2_events"]) {
     for (const { payload_json } of db
       .prepare(`SELECT payload_json FROM ${table}
-      WHERE instr(payload_json, 'attachment') OR instr(payload_json, 'Attachment')`)
+      WHERE ${filter(table === "orchestration_events" ? "stream_id" : "thread_id")} AND (instr(payload_json, 'attachment') OR instr(payload_json, 'Attachment'))`)
       .iterate()) {
       for (const match of payload_json.matchAll(
         /"(?:id|attachmentId)"\s*:\s*"([a-zA-Z0-9_-]+)"/g,
@@ -170,6 +184,50 @@ function sanitize(db) {
     throw new Error("Database integrity check failed");
 }
 
+function withSnapshot(source, data, consume) {
+  // Open only the private copy. Even a read-only SQLite connection can create sidecars.
+  const names = [database, database + "-wal", database + "-journal"];
+  const snapshot = () => names.map((name) => fingerprint(path.join(source, name)));
+  const before = snapshot();
+  if (!before[0] || before[2]) throw new Error("Expected a clean statev2.sqlite. Quit T3 first.");
+  for (const [index, name] of names.entries()) {
+    if (before[index]) fs.copyFileSync(path.join(source, name), path.join(data, name));
+  }
+  const db = new DatabaseSync(path.join(data, database));
+  let result;
+  try {
+    sanitize(db);
+    result = consume(db);
+  } finally {
+    db.close();
+  }
+  if (snapshot().some((value, i) => value !== before[i]))
+    throw new Error("Source changed. Quit T3 and retry.");
+  return result;
+}
+
+function stageMerge(source, state, next) {
+  const names = [database, database + "-wal", database + "-journal", database + "-shm"];
+  const snapshot = () => names.map((name) => fingerprint(path.join(state, name)));
+  const before = snapshot();
+  if (!before[0] || before[2]) throw new Error("Expected a clean Talos database.");
+  fs.mkdirSync(next);
+  const data = path.join(next, "userdata");
+  fs.cpSync(state, data, {
+    recursive: true,
+    verbatimSymlinks: true,
+    mode: fs.constants.COPYFILE_FICLONE,
+  });
+  const result = withSnapshot(source, next, (db) => {
+    const counts = require("./merge.cjs").merge(db, path.join(data, database));
+    const count = copyAttachments(db, source, data, true);
+    return { ...counts, count };
+  });
+  if (snapshot().some((v, i) => v !== before[i]))
+    throw new Error("Talos changed. Stop the server and retry.");
+  return result;
+}
+
 function importHistory(from, to) {
   const source = fs.realpathSync(from);
   const home = path.resolve(to);
@@ -181,24 +239,9 @@ function importHistory(from, to) {
   try {
     const data = path.join(stage, "userdata");
     fs.mkdirSync(data);
-    // Open only the private copy. Even a read-only SQLite connection can create sidecars.
-    const names = [database, database + "-wal", database + "-journal"];
-    const snapshot = () => names.map((name) => fingerprint(path.join(source, name)));
-    const before = snapshot();
-    if (!before[0] || before[2]) throw new Error("Expected a clean statev2.sqlite. Quit T3 first.");
-    for (const [index, name] of names.entries()) {
-      if (before[index]) fs.copyFileSync(path.join(source, name), path.join(data, name));
-    }
-    const db = new DatabaseSync(path.join(data, database));
-    let attachments;
-    try {
-      sanitize(db);
-      attachments = copyAttachments(db, source, data);
-    } finally {
-      db.close();
-    }
-    if (snapshot().some((value, i) => value !== before[i]))
-      throw new Error("Source changed. Quit T3 and retry.");
+    const attachments = withSnapshot(source, data, (db) =>
+      copyAttachments(db, source, data, false),
+    );
     requireEmpty(home);
     fs.renameSync(stage, home);
     return attachments;
@@ -207,15 +250,24 @@ function importHistory(from, to) {
   }
 }
 
-module.exports = { importHistory };
+module.exports = { importHistory, stageMerge };
 if (require.main === module) {
   try {
     if (process.argv.length !== 4)
-      throw new Error("Usage: node talos/import.cjs <T3 userdata> <empty Talos home>");
-    const count = importHistory(process.argv[2], process.argv[3]);
-    console.log(
-      `History imported with ${count} attachments. Pair devices again. Schedules are paused.`,
-    );
+      throw new Error("Usage: node talos/import.cjs <T3 userdata> <Talos home>");
+    const state = path.resolve(process.argv[3], "userdata");
+    if (stat(state)) {
+      const { added, skipped, backup } = require("./desktop-import.cjs").mergeHistory(
+        process.argv[2],
+        state,
+      );
+      console.log(`Added ${added} threads. Skipped ${skipped}. Backup: ${backup}`);
+    } else {
+      const count = importHistory(process.argv[2], process.argv[3]);
+      console.log(
+        `History imported with ${count} attachments. Pair devices again. Schedules are paused.`,
+      );
+    }
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

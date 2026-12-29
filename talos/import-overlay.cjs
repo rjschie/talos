@@ -19,8 +19,8 @@ export const importT3History = makeIpcMethod({
       }
       return importDialog.showMessageBoxSync({
         type: "warning", title: "Import from T3 Code",
-        message: "Replace local Talos history with a copy of T3 Code?",
-        detail: "Finish active work and quit T3 Code first. Talos will restart, back up your current local profile and replace it with projects, threads and attachments from " + source + ". Histories are not merged. T3 Code stays unchanged. Pair devices again and reconnect accounts. Imported automations start paused.",
+        message: "Add T3 Code history to Talos?",
+        detail: "Finish active work and quit T3 Code first. Talos will restart, back up this profile and add projects, new threads and attachments from " + source + ". Threads already in Talos are skipped, including later T3 messages in them. Talos keeps its settings and pairings. Imported schedules start paused. T3 Code stays unchanged.",
         buttons: ["Cancel", "Import and restart"], defaultId: 0, cancelId: 0,
       }) === 1;
     });
@@ -34,12 +34,12 @@ const finish = `
         yield* Effect.sync(() => {
           const { dialog } = require("electron");
           try {
-            const { backup, count } = require("../../../../talos/desktop-import.cjs").replaceHistory(
+            const { backup, added, skipped } = require("../../../../talos/desktop-import.cjs").mergeHistory(
               environment.path.join(environment.homeDirectory, ".t3", "userdata"), environment.stateDir,
             );
             dialog.showMessageBoxSync({
               type: "info", title: "Talos", message: "T3 Code history imported",
-              detail: "Copied attachments: " + count + ". Pair your devices again. Your previous Talos profile is in " + backup,
+              detail: "Threads added: " + added + ". Already in Talos: " + skipped + ". Backup: " + backup,
             });
           } catch (error) {
             dialog.showErrorBox("Talos import failed", String(error));
@@ -105,7 +105,7 @@ module.exports = function addHistoryImport(file, text) {
     case "apps/web/src/components/settings/SettingsPanels.tsx":
       return text.replace(
         "<MobileAppSettingsRow />",
-        '<MobileAppSettingsRow />\n        {window.desktopBridge?.importT3History && <SettingsRow title="T3 Code history" description="Back up this computer’s Talos profile and import projects, threads and attachments." control={' +
+        '<MobileAppSettingsRow />\n        {window.desktopBridge?.importT3History && <SettingsRow title="T3 Code history" description="Back up Talos and add new T3 Code threads. Existing threads stay unchanged." control={' +
           button +
           "} />}",
       );
