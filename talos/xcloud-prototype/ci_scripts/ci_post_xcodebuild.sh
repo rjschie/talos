@@ -41,7 +41,13 @@ tar -xzf "$work/$archive" -C "$work/node" --strip-components=1
 npm install --prefix "$work/node" -g "$(node -p 'require("./package.json").packageManager')"
 
 source talos/package-mac.sh
-prepare_mac
+if [[ -n $token ]]; then
+  GH_TOKEN="$token" bash talos/xcloud-prototype/fetch-bundle.sh &
+  bundle_pid=$!
+  prepare_mac --shared
+else
+  prepare_mac
+fi
 pass=$(openssl rand -hex 24)
 security create-keychain -p "$pass" "$chain"
 security set-keychain-settings -lut 3600 "$chain"

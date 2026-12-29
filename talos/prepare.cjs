@@ -51,4 +51,10 @@ const [tag] = fs.readFileSync("talos/upstream", "utf8").split(" ");
 assert.match(tag, /^v\d+\.\d+\.\d+$/);
 execFileSync(process.execPath, [".github/scripts/set-release-version.cjs", tag.slice(1)]);
 apply(process.cwd(), git("ls-files", "-z", "--", ...roots).split("\0"));
-for (const app of ["desktop", "mobile", "web"]) catalogs(app);
+const mode = process.argv[2];
+assert.ok(mode === undefined || mode === "--desktop" || mode === "--packaging");
+if (mode !== "--packaging") {
+  for (const app of mode === "--desktop" ? ["desktop", "web"] : ["desktop", "mobile", "web"]) {
+    catalogs(app);
+  }
+}

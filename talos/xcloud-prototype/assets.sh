@@ -14,8 +14,9 @@ commit=$(git rev-parse HEAD)
 tag=xcloud-prototype-$commit
 [[ "$commit" == "${CI_COMMIT:?}" && "$VERSION" == 0.0.0 ]]
 draft=$(gh release view "$tag" -R "$repo" --json isDraft,tagName,targetCommitish,assets)
-jq -e --arg tag "$tag" --arg sha "$commit" '
-  .isDraft and .tagName == $tag and .targetCommitish == $sha and (.assets | length == 0)
+bundle=$(cat "${RUNNER_TEMP:?}/bundle-name")
+jq -e --arg tag "$tag" --arg sha "$commit" --arg bundle "$bundle" '
+  .isDraft and .tagName == $tag and .targetCommitish == $sha and ([.assets[].name] == [$bundle])
 ' <<<"$draft" >/dev/null
 gh release upload "$tag" -R "$repo" "${files[@]}"
 assets=$(gh release view "$tag" -R "$repo" --json assets,isDraft)

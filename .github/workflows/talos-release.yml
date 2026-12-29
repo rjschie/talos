@@ -27,7 +27,7 @@ defaults:
 
 jobs:
   plan:
-    if: inputs.package_run == '' && github.repository == 'rjschie/talos' && github.ref == 'refs/heads/main'
+    if: inputs.package_run == '' && github.repository == 'rjschie/talos' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/talos/xcloud-prototype')
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.plan.outputs.version }}
@@ -44,7 +44,11 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          bash talos/check-release.sh "$GITHUB_SHA"
+          if [[ "$GITHUB_REF_NAME" == talos/xcloud-prototype ]]; then
+            [[ "$COMMIT" == "$GITHUB_SHA" && "$VERSION" == 0.0.0 ]]
+          else
+            bash talos/check-release.sh "$GITHUB_SHA"
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "sha=$COMMIT" >> "$GITHUB_OUTPUT"
           git checkout --detach "$COMMIT"
@@ -52,8 +56,68 @@ jobs:
           node --test .github/scripts/workflow-credentials.test.cjs
           echo "Talos $VERSION from $COMMIT, upstream $(cat talos/upstream)" >> "$GITHUB_STEP_SUMMARY"
 
-  servers:
+  bundle:
     needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/monorepo --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts... --filter=@t3tools/web...
+      - name: Build shared server, web client and Electron main
+        run: |
+          node talos/prepare.cjs --desktop
+          node .github/scripts/set-release-version.cjs "$VERSION"
+          vp run build:desktop:bundle
+          node scripts/apply-web-brand-assets.ts production apps/server/dist/client
+          # Preserve the hidden Vite manifest and server maps for the packaging checks.
+          tar --exclude='apps/server/dist/client/*.map' --exclude='apps/desktop/dist-electron/*.map' \
+            -cf "$RUNNER_TEMP/bundle.tar" apps/server/dist apps/desktop/dist-electron
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: js-bundle
+          path: ${{ runner.temp }}/bundle.tar
+          if-no-files-found: error
+          retention-days: 3
+
+  # The Xcode token has Contents access only. Mirror the immutable artifact
+  # into the disposable draft without giving the build job write access.
+  xcloud:
+    if: github.ref == 'refs/heads/talos/xcloud-prototype'
+    needs: bundle
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: rjschie/talos
+      ARTIFACT: ${{ needs.bundle.outputs.artifact }}
+    steps:
+      - name: Stage bundle for the Mac prototype
+        run: |
+          set -euo pipefail
+          tag=xcloud-prototype-$GITHUB_SHA
+          file=js-$ARTIFACT.zip
+          gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT/zip" > "$file"
+          gh release create "$tag" --draft --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "$tag" --notes "Temporary Xcode Cloud build. Do not publish." "$file"
+
+  servers:
+    needs: [plan, bundle]
     strategy:
       fail-fast: false
       matrix:
@@ -74,15 +138,18 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
       - uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/monorepo --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y patchelf
-      - name: Build standalone server and bundled web app
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: js-bundle
+          path: ${{ runner.temp }}
+      - run: bash talos/restore-bundle.sh
+      - name: Build standalone server
         run: |
           set -euo pipefail
-          node talos/prepare.cjs
-          node .github/scripts/set-release-version.cjs "$VERSION"
-          vp run build:desktop:bundle
-          node scripts/apply-web-brand-assets.ts production apps/server/dist/client
           node apps/server/scripts/cli.ts build-exe --verbose
           rust=$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')
           cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target "$rust"
@@ -104,7 +171,7 @@ jobs:
           retention-days: 3
 
   linux-server:
-    needs: plan
+    needs: [plan, bundle]
     strategy:
       matrix:
         include:
@@ -154,6 +221,8 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
       - uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/monorepo --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -168,12 +237,11 @@ jobs:
         with:
           name: server-linux-x64
           path: wsl-runtime
-      - name: Build desktop
-        run: |
-          set -euo pipefail
-          node talos/prepare.cjs
-          node .github/scripts/set-release-version.cjs "$VERSION"
-          vp run build:desktop:bundle
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: js-bundle
+          path: ${{ runner.temp }}
+      - run: bash talos/restore-bundle.sh
       - name: Package desktop
         run: |
           set -euo pipefail
@@ -215,7 +283,9 @@ jobs:
             !/.repos/
           sparse-checkout-cone-mode: false
       - uses: ./.github/actions/setup-ci-deps
-      - run: node talos/prepare.cjs
+        with:
+          install-args: --filter=@t3tools/monorepo --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
+      - run: node talos/prepare.cjs --packaging
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: desktop-win
