@@ -2,6 +2,10 @@ name: Package Talos
 on:
   workflow_dispatch:
     inputs:
+      package_run:
+        description: Attach a successful packaging run to the matching draft without rebuilding
+        required: false
+        type: string
       commit:
         description: Full SHA on main
         required: true
@@ -23,7 +27,7 @@ defaults:
 
 jobs:
   plan:
-    if: github.repository == 'rjschie/talos' && github.ref == 'refs/heads/main'
+    if: inputs.package_run == '' && github.repository == 'rjschie/talos' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.plan.outputs.version }}
@@ -217,3 +221,31 @@ jobs:
           name: desktop-win
           path: release
       - run: bash talos/smoke-desktop.sh
+
+  attach:
+    if: inputs.package_run != '' && github.repository == 'rjschie/talos' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: rjschie/talos
+      RUN: ${{ inputs.package_run }}
+      COMMIT: ${{ inputs.commit }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Attach tested packages to draft
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ && "$COMMIT" =~ ^[a-f0-9]{40}$ && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$RUN" | jq -e --arg sha "$COMMIT" '
+            .path == ".github/workflows/talos-release.yml" and .event == "workflow_dispatch" and
+            .head_branch == "main" and .head_sha == $sha and .conclusion == "success"'
+          tag="v$VERSION"
+          [[ "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" == "$COMMIT" ]]
+          gh run download "$RUN" --dir incoming --pattern 'desktop-*' --pattern 'server-*'
+          files=(incoming/desktop-{win,linux}/* incoming/server-{linux-arm64,linux-x64,win32-x64}/*)
+          [[ ${#files[@]} == 11 ]]
+          [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == true ]]
+          gh release upload "$tag" --clobber "${files[@]}"
