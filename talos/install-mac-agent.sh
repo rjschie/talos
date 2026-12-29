@@ -5,10 +5,28 @@ label=com.rjschie.talos.builder
 dir="$HOME/Library/Application Support/TalosBuilder"
 plist="$HOME/Library/LaunchAgents/$label.plist"
 domain="gui/$(id -u)"
-[[ $(uname -sm) == "Darwin arm64" && -s "$dir/signing.json" ]]
-[[ "$("$dir/node/bin/node" -p 'process.versions.node')" == "$(node -p 'require("./package.json").engines.node')" ]]
+[[ $# == 0 || ( $# == 1 && $1 == --check ) ]] || { echo "Usage: bash talos/install-mac-agent.sh [--check]" >&2; exit 2; }
+export PATH="$dir/node/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+fail() { echo "$*" >&2; exit 1; }
+[[ $(uname -sm) == "Darwin arm64" ]] || fail "Use an Apple Silicon Mac."
+[[ -x "$dir/node/bin/node" ]] || fail "Install the pinned Node distribution in $dir/node."
+[[ $(node -p 'process.versions.node') == "$(node -p 'require("./package.json").engines.node')" ]] || fail "Wrong builder Node version."
+[[ pnpm@$(pnpm --version) == "$(node -p 'require("./package.json").packageManager')" ]] || fail "Wrong builder pnpm version."
+for tool in git jq gh rustup sha256sum; do
+  command -v "$tool" >/dev/null || fail "Missing $tool on the builder PATH."
+done
+xcrun --find notarytool >/dev/null
 rustup run 1.95.0 rustc -V
 gh auth status -h github.com >/dev/null
+[[ -s "$dir/signing.json" ]] || fail "Missing $dir/signing.json."
+key_id=$(jq -er '.id | select(test("^[A-Z0-9]{10}$"))' "$dir/signing.json")
+jq -e '.issuer | strings | length > 0' "$dir/signing.json" >/dev/null
+security find-generic-password -s talos-notary -a "$key_id" >/dev/null || fail "Missing talos-notary Keychain item."
+[[ $(security find-identity -v -p codesigning | grep -c '"Developer ID Application:') == 1 ]] || fail "Expected one Developer ID Application identity."
+if [[ ${1:-} == --check ]]; then
+  echo "Builder prerequisites found. No agent installed or started."
+  exit 0
+fi
 if [[ ! -d "$dir/main.git" ]]; then
   git clone --bare --local --single-branch --branch main --no-tags . "$dir/main.git"
   git -C "$dir/main.git" remote remove origin

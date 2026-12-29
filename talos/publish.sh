@@ -3,12 +3,12 @@ set -euo pipefail
 : "${VERSION:?}" "${COMMIT:?}" "${GH_TOKEN:?}"
 repo=rjschie/talos
 tag="v$VERSION"
-[[ "$GITHUB_REPOSITORY" == "$repo" && "$GITHUB_REF" == refs/heads/main ]]
+[[ "$GITHUB_REPOSITORY" == "$repo" && "$GITHUB_REF" == refs/heads/main ]] || { echo "Expected the Talos main branch" >&2; exit 1; }
 root=$PWD
 current() {
   git -C "$root" fetch --no-tags "https://github.com/$repo.git" refs/heads/main
   (cd "$root" && bash talos/check-release.sh FETCH_HEAD)
-  [[ "$(git rev-parse HEAD)" == "$COMMIT" ]]
+  [[ "$(git rev-parse HEAD)" == "$COMMIT" ]] || { echo "Checkout differs from release commit" >&2; exit 1; }
 }
 current
 cd release-assets
@@ -42,4 +42,4 @@ if [[ "$(jq -r .isPrerelease <<<"$release")" == true ]]; then
   current
   gh release edit "$tag" -R "$repo" --prerelease=false --latest
 fi
-[[ "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" == "$tag" ]]
+[[ "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" == "$tag" ]] || { echo "GitHub latest release differs from published tag" >&2; exit 1; }

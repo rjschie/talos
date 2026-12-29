@@ -2,12 +2,12 @@
 set -euo pipefail
 : "${VERSION:?}" "${COMMIT:?}"
 bash talos/check-release.sh HEAD
-[[ "$COMMIT" == "$(git rev-parse HEAD)" ]]
+[[ "$COMMIT" == "$(git rev-parse HEAD)" ]] || { echo "Checkout differs from release commit" >&2; exit 1; }
 read -r upstream revision <talos/upstream
-[[ "$upstream" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$revision" =~ ^[a-f0-9]{40}$ ]]
+[[ "$upstream" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$revision" =~ ^[a-f0-9]{40}$ ]] || { echo "Invalid upstream pin" >&2; exit 1; }
 mkdir release-assets
 for file in incoming/{desktop-*,server-*}/*; do
-  [[ -s "$file" && -f "$file" && ! -L "$file" && ! -e "release-assets/${file##*/}" ]]
+  [[ -s "$file" && -f "$file" && ! -L "$file" && ! -e "release-assets/${file##*/}" ]] || { echo "Invalid or duplicate release asset: $file" >&2; exit 1; }
   mv "$file" release-assets/
 done
 cd release-assets
@@ -19,7 +19,7 @@ for file in "${expected[@]}"; do
   [[ -s "$file" ]] || { echo "Missing $file" >&2; exit 1; }
 done
 actual=(*)
-[[ ${#actual[@]} == ${#expected[@]} ]]
+[[ ${#actual[@]} == ${#expected[@]} ]] || { echo "Unexpected release asset count" >&2; exit 1; }
 for feed in "${feeds[@]}"; do
   tr -d "\r" < "$feed" | grep -Fx "version: $VERSION"
 done

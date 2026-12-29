@@ -58,13 +58,13 @@ The Mac login agent checks the fork at login and every 15 minutes while the Mac 
 
 The agent builds in a temporary directory under `~/Library/Application Support/TalosBuilder`. It signs and notarizes the Apple Silicon DMG, staples the ticket and refreshes the update metadata. It collects the DMG, updater ZIP, server archives and packages for other platforms in `release-assets/` and uploads them to a draft [GitHub release](https://github.com/rjschie/talos/releases). It makes the prerelease public to verify server downloads before marking it latest. The temporary directory is removed on exit, including after failure.
 
-The builder needs Xcode, pnpm, jq, authenticated GitHub CLI access to the fork, Rust 1.95.0 via rustup and one Developer ID Application identity in the login Keychain. Use `~/Library/Application Support/TalosBuilder` for the pinned Node distribution under `node/` and private `signing.json` containing the App Store Connect key ID as `id` and issuer ID as `issuer`. The login Keychain generic password uses service `talos-notary`, the key ID as account and the base64 P8 as value. Run `bash talos/install-mac-agent.sh` from the checkout to install. Check `agent.log` in the builder directory for failures.
+[Restore the Mac builder](builder.md) covers setup, signing keys, preflight checks, and recovery after replacing a Mac.
 
 ## Build an internal TestFlight candidate
 
 From a committed Talos checkout on an Apple Silicon Mac, sign in to the developer team in Xcode. Install the pinned Node version, pnpm and CocoaPods with the Ruby xcodeproj gem. Set `TALOS_APPLE_TEAM_ID` to the signing team ID. Run `bash talos/testflight.sh 0.1.0 1` with the desired marketing version and a fresh build number.
 
-The script generates the production iOS project in a disposable checkout under Library/Caches. It archives the app and both extensions, exports an internal-only IPA and checks the distribution signatures, App Group, production push entitlement, versions and disabled Expo updates. It does not upload, tag or publish. The App Store Connect record must use `com.rjschie.talos`. Remove the printed build directory after retaining the archive and export.
+The script generates the production iOS project in a disposable checkout under Library/Caches. It archives the app and both extensions, exports an internal-only IPA and checks the distribution signatures, App Group, production push entitlement, versions and disabled Expo updates. It does not upload, tag or publish. The App Store Connect record must use `com.rjschie.talos`. Keep the printed build directory until you finish [verification and upload](builder.md#upload-an-internal-testflight-build).
 
 ## Private iPhone notifications
 
