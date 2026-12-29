@@ -1,0 +1,99 @@
+name: Talos iOS updates
+on:
+  release:
+    types: [published]
+  push:
+    branches: [talos/ios-ota]
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [check, publish, rollback]
+        default: check
+        required: true
+      revision:
+        description: Stable tag or main commit SHA. Empty checks current main.
+        type: string
+
+permissions:
+  contents: read
+concurrency:
+  group: talos-ios-ota
+  cancel-in-progress: false
+
+jobs:
+  export:
+    if: github.repository == 'rjschie/talos' && !github.event.release.prerelease && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      publish: ${{ steps.build.outputs.publish }}
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: source
+        env:
+          REVISION: ${{ github.event.release.tag_name || inputs.revision || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+|[0-9a-f]{40})$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            [[ "$(gh release view --json tagName --jq .tagName)" == "$REVISION" ]]
+          fi
+          sha=$(git rev-parse --verify "$REVISION^{commit}")
+          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
+            git rev-list --first-parent origin/main | grep -Fx "$sha"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          git checkout --detach "$sha"
+      - if: inputs.mode != 'rollback'
+        uses: ./.github/actions/setup-ci-deps
+      - id: build
+        env:
+          MODE: ${{ inputs.mode || (github.event_name == 'release' && 'publish' || 'check') }}
+          BASELINE: ${{ vars.TALOS_IOS_BASELINE }}
+        run: bash talos/ota/export.sh
+      - if: steps.build.outputs.publish == 'true' && inputs.mode != 'rollback'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ios
+          path: ios-ota/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: export
+    if: github.event_name != 'push' && needs.export.outputs.publish == 'true'
+    environment: talos-ota
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      MODE: ${{ inputs.mode || 'publish' }}
+      TAG: ios-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: talos/ota
+      - if: inputs.mode != 'rollback'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ios
+          path: ios-ota
+      - name: Sign with the embedded certificate's key
+        env:
+          TALOS_OTA_KEY: ${{ secrets.TALOS_OTA_KEY }}
+          RUNTIME: ${{ fromJSON(vars.TALOS_IOS_BASELINE).runtime }}
+        run: |
+          mkdir -p ios-ota
+          cd ios-ota
+          node ../talos/ota/sign.mjs
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ secrets.TALOS_OTA_TOKEN }}
+        run: bash talos/ota/publish.sh
