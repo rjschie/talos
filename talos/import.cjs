@@ -7,6 +7,7 @@ const {
   threadHtmlRenderAttachmentIds,
 } = require("../apps/server/src/attachmentStore.ts");
 
+const { importPreferences, manualScripts, files: preferenceFiles } = require("./preferences.cjs");
 const database = "statev2.sqlite";
 const stat = (file) => fs.lstatSync(file, { throwIfNoEntry: false, bigint: true });
 
@@ -134,6 +135,7 @@ function sanitize(db) {
   ) {
     throw new Error("Finish or cancel active runs in T3 before importing.");
   }
+  db.function("manual_scripts", (raw) => JSON.stringify(manualScripts(JSON.parse(raw), database)));
   db.exec(`
     PRAGMA secure_delete = ON;
     BEGIN;
@@ -157,7 +159,10 @@ function sanitize(db) {
     DELETE FROM pending_settle_scripts;
     DELETE FROM orchestration_v2_effect_outbox;
     DELETE FROM orchestration_v2_thread_launch_workflows WHERE status NOT IN ('completed','failed','cancelled');
-    UPDATE projection_projects SET auto_pull=0;
+    UPDATE projection_projects SET auto_pull=0, scripts_json=manual_scripts(scripts_json);
+    UPDATE orchestration_events SET payload_json=json_set(payload_json,'$.scripts',
+      json(manual_scripts(json_extract(payload_json,'$.scripts'))))
+      WHERE event_type LIKE 'project.%' AND json_type(payload_json,'$.scripts')='array';
     UPDATE orchestration_events SET payload_json=json_set(payload_json,'$.autoPull',json('false'))
       WHERE event_type LIKE 'project.%' AND json_extract(payload_json,'$.autoPull')=1;
   `);
@@ -186,11 +191,12 @@ function sanitize(db) {
 
 function withSnapshot(source, data, consume) {
   // Open only the private copy. Even a read-only SQLite connection can create sidecars.
-  const names = [database, database + "-wal", database + "-journal"];
+  const databaseFiles = [database, database + "-wal", database + "-journal"];
+  const names = [...databaseFiles, ...preferenceFiles];
   const snapshot = () => names.map((name) => fingerprint(path.join(source, name)));
   const before = snapshot();
   if (!before[0] || before[2]) throw new Error("Expected a clean statev2.sqlite. Quit T3 first.");
-  for (const [index, name] of names.entries()) {
+  for (const [index, name] of databaseFiles.entries()) {
     if (before[index]) fs.copyFileSync(path.join(source, name), path.join(data, name));
   }
   const db = new DatabaseSync(path.join(data, database));
@@ -207,7 +213,13 @@ function withSnapshot(source, data, consume) {
 }
 
 function stageMerge(source, state, next) {
-  const names = [database, database + "-wal", database + "-journal", database + "-shm"];
+  const names = [
+    database,
+    database + "-wal",
+    database + "-journal",
+    database + "-shm",
+    ...preferenceFiles,
+  ];
   const snapshot = () => names.map((name) => fingerprint(path.join(state, name)));
   const before = snapshot();
   if (!before[0] || before[2]) throw new Error("Expected a clean Talos database.");
@@ -220,6 +232,17 @@ function stageMerge(source, state, next) {
   });
   const result = withSnapshot(source, next, (db) => {
     const counts = require("./merge.cjs").merge(db, path.join(data, database));
+    importPreferences(
+      source,
+      data,
+      db
+        .prepare(`
+      SELECT p.id, p.mapped, src.scripts_json AS scripts, dst.scripts_json AS existing
+      FROM projects p JOIN main.projection_projects src ON src.project_id=p.id
+      LEFT JOIN dest.projection_projects dst ON dst.project_id=p.mapped AND p.id NOT IN new_projects
+      WHERE src.deleted_at IS NULL`)
+        .all(),
+    );
     const count = copyAttachments(db, source, data, true);
     return { ...counts, count };
   });
@@ -239,9 +262,18 @@ function importHistory(from, to) {
   try {
     const data = path.join(stage, "userdata");
     fs.mkdirSync(data);
-    const attachments = withSnapshot(source, data, (db) =>
-      copyAttachments(db, source, data, false),
-    );
+    const attachments = withSnapshot(source, data, (db) => {
+      importPreferences(
+        source,
+        data,
+        db
+          .prepare(`
+        SELECT project_id AS id, project_id AS mapped, scripts_json AS scripts
+        FROM projection_projects WHERE deleted_at IS NULL`)
+          .all(),
+      );
+      return copyAttachments(db, source, data, false);
+    });
     requireEmpty(home);
     fs.renameSync(stage, home);
     return attachments;
@@ -261,11 +293,13 @@ if (require.main === module) {
         process.argv[2],
         state,
       );
-      console.log(`Added ${added} threads. Skipped ${skipped}. Backup: ${backup}`);
+      console.log(
+        `Imported preferences and added ${added} threads. Skipped ${skipped}. Backup: ${backup}`,
+      );
     } else {
       const count = importHistory(process.argv[2], process.argv[3]);
       console.log(
-        `History imported with ${count} attachments. Pair devices again. Schedules are paused.`,
+        `Preferences and history imported with ${count} attachments. Pair devices again. Schedules are paused.`,
       );
     }
   } catch (error) {

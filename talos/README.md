@@ -20,7 +20,7 @@ node talos/prepare.cjs
 vp run build:desktop
 ```
 
-The overlay changes the disposable checkout. Keep edits here in the fork and recreate the build directory when the fork changes. The CLI launcher is `talos`. The archive still contains a binary named `t3`. Installers must ship as Talos release assets. The upstream scripts in the source tree install T3 Code.
+The overlay changes the disposable checkout. Keep edits here in the fork and recreate the build directory when the fork changes. The CLI launcher is `talos`. Windows installs run `talos.exe` with a hard link to the archive binary for older launchers. macOS keeps `runtime/launcher/t3` to preserve privacy grants. Installers must ship as Talos release assets. The upstream scripts in the source tree install T3 Code.
 
 ## Replaying stable upgrades
 
@@ -32,7 +32,11 @@ Pushes to `talos/**` branches also run the replay with read-only permissions. Da
 
 On the computer with your T3 Code history, finish active work in both apps. Quit T3 Code and stop any separate T3 Code or Talos servers. In Talos desktop, choose **Import from T3 Code** on Welcome or in **Settings → About**. Select **Import and restart** to confirm.
 
-Talos backs up your profile under `~/.talos/before-t3-*/userdata`. It reads `~/.t3/userdata`, matches projects by workspace path and creates missing projects. It adds new threads and their referenced attachments. Your Talos settings, identity, pairings and existing threads stay intact. T3 credentials and pairings stay in T3.
+Talos backs up your profile under `~/.talos/before-t3-*/userdata`. It reads `~/.t3/userdata`, matches projects by workspace path and creates missing projects. It adds new threads and their referenced attachments. T3 preferences replace matching Talos settings, including fonts, layout, notifications, favorite and hidden models, composer behavior and Git preferences. If T3 has a keyboard shortcut file, it replaces the Talos shortcut list. Repeating the import reapplies these preferences even when there are no new threads.
+
+Talos keeps its credentials, provider accounts, browser profiles, identity, permissions, pairings and existing threads. The importer skips custom search URLs and machine-specific paths.
+
+Talos adds missing default and project actions. It keeps existing actions when IDs match or when both the name and command match. Imported actions keep their IDs for keyboard shortcuts. Automatic runs on worktree creation and thread settlement start off. Review commands and preview URLs under **Settings → Projects → Actions** before running them. Commands and URLs are copied as written, including any secrets you put directly in them.
 
 You can repeat the import. Talos skips threads it already has by ID, including any messages added to those threads later in T3. Continue each imported conversation in Talos. The confirmation shows the thread counts and backup location. If an attachment conflicts or validation fails, fix the reported problem and retry.
 
