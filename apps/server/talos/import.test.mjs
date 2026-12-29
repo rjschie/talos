@@ -193,7 +193,11 @@ it.effect("merge a WAL snapshot repeatedly without replacing local history or ac
     );
     updated.close();
     const data = NodePath.join(home, "userdata");
-    NodeAssert.deepEqual(NodeFS.readdirSync(data).sort(), ["attachments", "statev2.sqlite"]);
+    NodeAssert.deepEqual(NodeFS.readdirSync(data).sort(), [
+      "attachments",
+      "settings.json",
+      "statev2.sqlite",
+    ]);
     NodeAssert.deepEqual(NodeFS.readdirSync(NodePath.join(data, "attachments")).sort(), [
       "file1.pdf",
       "file1.pdf.txt",
