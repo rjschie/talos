@@ -3,8 +3,8 @@ set -euo pipefail
 : "${TALOS_APPLE_TEAM_ID:?Set your Apple Developer team ID}"
 export T3CODE_MOBILE_VERSION=${1:?Supply a version like 0.1.0}
 build=${2:?Supply an increasing build number}
-[[ "$T3CODE_MOBILE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$build" =~ ^[1-9][0-9]*$ ]]
-[[ "$TALOS_APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]]
+[[ "$T3CODE_MOBILE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$build" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid iOS version or build number" >&2; exit 1; }
+[[ "$TALOS_APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || { echo "Invalid Apple team ID" >&2; exit 1; }
 out=$(mktemp -d "$HOME/Library/Caches/Talos-iOS.XXXXXXXX")
 echo "Build directory: $out"
 git clone --local --no-checkout . "$out/src"

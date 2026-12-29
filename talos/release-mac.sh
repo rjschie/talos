@@ -2,12 +2,12 @@
 set -euo pipefail
 umask 077
 export VERSION=${1:?Supply X.Y.Z} COMMIT=${2:?Supply full main SHA}
-[[ $# == 2 ]]
+[[ $# == 2 ]] || { echo "Expected version and commit" >&2; exit 1; }
 export TALOS_BUILDER="$HOME/Library/Application Support/TalosBuilder"
 export PATH="$TALOS_BUILDER/node/bin:$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
 export RUSTUP_TOOLCHAIN=1.95.0
 repo=rjschie/talos
-[[ -s "$TALOS_BUILDER/signing.json" ]]
+[[ -s "$TALOS_BUILDER/signing.json" ]] || { echo "Missing signing.json" >&2; exit 1; }
 work=$(mktemp -d "$TALOS_BUILDER/build.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 export RUNNER_TEMP="$work/temp"
@@ -24,7 +24,7 @@ git checkout --quiet --detach "$COMMIT"
 node talos/replay.cjs
 run=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$repo/actions/workflows/talos-release.yml/dispatches" \
   -f ref=main -f "inputs[version]=$VERSION" -f "inputs[commit]=$COMMIT" --jq .workflow_run_id)
-[[ "$run" =~ ^[0-9]+$ ]]
+[[ "$run" =~ ^[0-9]+$ ]] || { echo "Invalid workflow run ID" >&2; exit 1; }
 echo "https://github.com/$repo/actions/runs/$run"
 bash talos/build-mac.sh
 gh run watch "$run" -R "$repo" --exit-status --interval 30
