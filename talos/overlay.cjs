@@ -303,6 +303,7 @@ function transform(file, source) {
       )
       .replaceAll('author: "T3 Tools"', 'author: "Talos contributors"');
   }
+  text = require("./project-config.cjs")(file, text);
   return require("./import-overlay.cjs")(file, text);
 }
 
