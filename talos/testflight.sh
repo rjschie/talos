@@ -34,7 +34,7 @@ pnpm install --frozen-lockfile
 node talos/prepare.cjs
 cd apps/mobile
 unset T3CODE_IOS_PERSONAL_TEAM
-export APP_VARIANT=production NODE_ENV=production EXPO_NO_GIT_STATUS=1 EXPO_NO_TELEMETRY=1
+export TALOS_IOS_OTA=1 APP_VARIANT=production NODE_ENV=production EXPO_NO_GIT_STATUS=1 EXPO_NO_TELEMETRY=1
 # Expo 58.0.21 checks the Swift compiler but the toolbar API needs SDK 27.1.
 if [[ "$(xcrun --sdk iphoneos --show-sdk-version)" == 27.0* ]]; then
   for file in ../../node_modules/.pnpm/expo-dev-launcher@58.0.21_*/node_modules/expo-dev-launcher/ios/SwiftUI/Navigation/DevLauncherToolbar.swift; do
@@ -42,6 +42,10 @@ if [[ "$(xcrun --sdk iphoneos --show-sdk-version)" == 27.0* ]]; then
     sed -i '' 's/^#if os(iOS) && compiler(>=6.4)$/#if false/' "$file"
   done
 fi
+node_modules/.bin/expo-updates fingerprint:generate --platform ios --workflow managed > "$out/runtime.json"
+runtime=$(jq -er '.hash | select(test("^[a-f0-9]{40}$"))' "$out/runtime.json")
+export EXPO_UPDATES_FINGERPRINT_OVERRIDE="$runtime"
+echo "Managed iOS fingerprint $runtime"
 node_modules/.bin/expo prebuild --clean --platform ios --no-install
 (cd ios && pod install)
 # Expo leaves the share extension team unset. Xcode needs it on the target to assign the App Group.
@@ -73,17 +77,18 @@ done
 xcodebuild -workspace ios/Talos.xcworkspace -scheme Talos -configuration Release \
   -destination 'generic/platform=iOS' -derivedDataPath "$out/derived" \
   -archivePath "$out/Talos.xcarchive" -allowProvisioningUpdates \
-  CODE_SIGN_STYLE=Automatic \
+  EXPO_UPDATES_FINGERPRINT_OVERRIDE="$runtime" CODE_SIGN_STYLE=Automatic \
   CURRENT_PROJECT_VERSION="$build" MARKETING_VERSION="$T3CODE_MOBILE_VERSION" archive
 bash ../../talos/export-ios.sh "$out" "$T3CODE_MOBILE_VERSION" "$build"
 
 cd "$store"
 mkdir "$out/verified"
-mv "$out/Talos.xcarchive" "$out/export" "$out/ExportOptions.plist" "$out/verified/"
+mv "$out/runtime.json" "$out/Talos.xcarchive" "$out/export" "$out/ExportOptions.plist" "$out/verified/"
 check_number
 mv "$out/verified" "$saved"
 echo "Build directory: $saved"
 
+[[ ${TALOS_KEEP_PREVIOUS_IOS:-0} != 1 ]] || exit 0
 # Only prune earlier Talos exports after the replacement passed verification.
 for previous in "$store"/build*; do
   [[ -d "$previous" && ! -L "$previous" ]] || continue
