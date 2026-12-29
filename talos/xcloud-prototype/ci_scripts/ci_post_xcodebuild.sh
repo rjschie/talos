@@ -46,6 +46,11 @@ pass=$(openssl rand -hex 24)
 security create-keychain -p "$pass" "$chain"
 security set-keychain-settings -lut 3600 "$chain"
 security unlock-keychain -p "$pass" "$chain"
+# The isolated keychain needs the issuer of the Developer ID signing certificate.
+issuer="$work/DeveloperIDG2CA.cer"
+curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$issuer"
+echo "f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a  $issuer" | shasum -a 256 -c -
+security import "$issuer" -k "$chain"
 printf %s "$cert" | base64 -D > "$work/cert.p12"
 security import "$work/cert.p12" -k "$chain" -P "$password" -T /usr/bin/codesign
 rm "$work/cert.p12"
