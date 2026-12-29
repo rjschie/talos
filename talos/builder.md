@@ -87,10 +87,12 @@ A successful run exits with status 0. An idle agent can show as stopped. After t
 
 Install CocoaPods and the Ruby xcodeproj gem. Check that the team owns `com.rjschie.talos`, `com.rjschie.talos.sharing`, and `com.rjschie.talos.widgets`. All three need `group.com.rjschie.talos`. Enable push notifications on the main app. Check the App Store Connect app record uses the main bundle ID.
 
+The builder keeps the latest verified archive and IPA in `TalosBuilder/ios/build<number>`. After local verification, it deletes older Talos archives and export folders, even before upload. Copy any older debug symbols you need elsewhere before starting a new build.
+
 Export `TALOS_APPLE_TEAM_ID` and [build a candidate](README.md#build-an-internal-testflight-candidate). Set `out` to the printed directory. Use the version and build number you passed to the build script.
 
 ```sh
-out="/path/to/Talos-iOS.build"
+out="$HOME/Library/Application Support/TalosBuilder/ios/build3"
 bash talos/export-ios.sh "$out" 0.1.0 3 --verify
 ```
 
@@ -100,7 +102,7 @@ To send that IPA to Apple, run the following command. It repeats the local check
 bash talos/export-ios.sh "$out" 0.1.0 3 --upload
 ```
 
-In App Store Connect, open Talos under TestFlight. Wait for processing to finish. Confirm the version and build number, review the internal group's members, and add the build to that group if needed. Retain the archive and export before deleting the build directory.
+In App Store Connect, open Talos under TestFlight. Wait for processing to finish. Confirm the version and build number, review the internal group's members, and add the build to that group if needed.
 
 ## Check push delivery
 

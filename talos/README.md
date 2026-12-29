@@ -62,9 +62,9 @@ The agent builds in a temporary directory under `~/Library/Application Support/T
 
 ## Build an internal TestFlight candidate
 
-From a committed Talos checkout on an Apple Silicon Mac, sign in to the developer team in Xcode. Install the pinned Node version, pnpm and CocoaPods with the Ruby xcodeproj gem. Set `TALOS_APPLE_TEAM_ID` to the signing team ID. Run `bash talos/testflight.sh 0.1.0 1` with the desired marketing version and a fresh build number.
+From a committed Talos checkout on an Apple Silicon Mac, sign in to the developer team in Xcode. Install the pinned Node version, pnpm and CocoaPods with the Ruby xcodeproj gem. Set `TALOS_APPLE_TEAM_ID` to the signing team ID. Run `bash talos/testflight.sh 0.1.0 1` with the desired marketing version and a build number higher than the last one.
 
-The script generates the production iOS project in a disposable checkout under Library/Caches. It archives the app and both extensions, exports an internal-only IPA and checks the distribution signatures, App Group, production push entitlement, versions and disabled Expo updates. It does not upload, tag or publish. The App Store Connect record must use `com.rjschie.talos`. Keep the printed build directory until you finish [verification and upload](builder.md#upload-an-internal-testflight-build).
+The script generates the production iOS project in a disposable checkout under Library/Caches. It archives the app and both extensions, exports an internal-only IPA and checks the distribution signatures, App Group, production push entitlement, versions and disabled Expo updates. It does not upload, tag or publish. The App Store Connect record must use `com.rjschie.talos`. Use the printed build directory for [verification and upload](builder.md#upload-an-internal-testflight-build).
 
 ## Private iPhone notifications
 
