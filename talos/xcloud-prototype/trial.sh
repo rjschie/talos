@@ -9,16 +9,16 @@ run=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$repo/actions/workflow
   -f ref="$branch" -f "inputs[version]=0.0.0" -f "inputs[commit]=$sha" --jq .workflow_run_id)
 [[ "$run" =~ ^[0-9]+$ ]]
 echo "https://github.com/$repo/actions/runs/$run"
-# Keep the Apple API key off GitHub. Start the Mac as soon as the draft is ready.
+# Keep the Apple API key off GitHub. Overlap Mac setup with the Linux build.
 for ((i=0; i<120; i++)); do
-  status=$(gh api "repos/$repo/actions/runs/$run/jobs" --jq '.jobs[] | select(.name=="xcloud") | .conclusion')
+  status=$(gh api "repos/$repo/actions/runs/$run/jobs" --jq '.jobs[] | select(.name=="bundle") | .conclusion // (.steps[]? | select(.name=="Build shared server, web client and Electron main") | .status)')
   case "$status" in
-    success) break ;;
-    null|"") sleep 10 ;;
+    success|in_progress|completed) break ;;
+    queued|pending|"") sleep 5 ;;
     *) echo "Bundle handoff failed ($status)" >&2; exit 1 ;;
   esac
 done
-[[ "$status" == success && $(gh api "repos/$repo/commits/$branch" --jq .sha) == "$sha" ]]
+[[ "$status" =~ ^(success|in_progress|completed)$ && $(gh api "repos/$repo/commits/$branch" --jq .sha) == "$sha" ]]
 node - "$api" <<'JS'
 const api = require(process.argv[2]);
 const workflow = { data: { type: "ciWorkflows", id: "480A2786-FEA0-43E2-AD12-12C91C9B197F" } };

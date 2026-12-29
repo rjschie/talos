@@ -2,7 +2,14 @@
 set -euo pipefail
 repo=rjschie/talos
 tag=xcloud-prototype-${CI_COMMIT:?}
-draft=$(gh release view "$tag" -R "$repo" --json isDraft,targetCommitish,assets)
+# Linux may still be uploading while this runner installs dependencies.
+for ((i=0; i<24; i++)); do
+  if draft=$(gh release view "$tag" -R "$repo" --json isDraft,targetCommitish,assets 2>/dev/null) &&
+    jq -e 'any(.assets[]; .state == "uploaded")' <<<"$draft" >/dev/null; then
+    break
+  fi
+  sleep 5
+done
 asset=$(jq -er --arg sha "$CI_COMMIT" '
   select(.isDraft and .targetCommitish == $sha and (.assets | length == 1))
   | .assets[0].name | select(test("^js-[0-9]+\\.zip$"))
