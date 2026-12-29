@@ -68,7 +68,25 @@ The Mac publisher opens a [GitHub release](https://github.com/rjschie/talos/rele
 
 From a committed Talos checkout on an Apple Silicon Mac, sign in to the developer team in Xcode. Install the pinned Node version, pnpm and CocoaPods with the Ruby xcodeproj gem. Set `TALOS_APPLE_TEAM_ID` to the signing team ID. Run `bash talos/testflight.sh 0.1.0 1` with the desired marketing version and a build number higher than the last one.
 
-The script generates the production iOS project in a disposable checkout under Library/Caches. It archives the app and both extensions, exports an internal-only IPA and checks the distribution signatures, App Group, production push entitlement, versions and disabled Expo updates. It does not upload, tag or publish. The App Store Connect record must use `com.rjschie.talos`. Use the printed build directory for [verification and upload](builder.md#upload-an-internal-testflight-build).
+The script generates the production iOS project in a disposable checkout under Library/Caches. It archives the app and both extensions, exports an internal-only IPA and checks the distribution signatures, App Group, production push entitlement, versions, the signed update configuration and the embedded offline bundle. It does not upload, tag or publish. The App Store Connect record must use `com.rjschie.talos`. Use the printed build directory for [verification and upload](builder.md#upload-an-internal-testflight-build).
+
+## Publish iOS updates
+
+Only OTA-enabled internal TestFlight builds check [the Talos Worker](https://talos-ota.rjschie.workers.dev/ios). Build 5 and earlier need a TestFlight install. Launch once online to download a compatible update, then reopen the app. Launch never waits for the network. Offline, the client uses a cached working update or the embedded bundle.
+
+Publishing a stable GitHub release runs **Talos iOS updates**. Linux exports the iOS app after applying the overlay, so imported shared code counts. The job compares the Hermes bundle, assets and manifest configuration with the current payload. It skips identical exports. A changed native fingerprint stops publication. The signing job runs separately, without installing dependencies. Only the signed response, Hermes bytecode and images go to [talos-ota releases](https://github.com/rjschie/talos-ota/releases). Keep previous releases available for clients finishing downloads.
+
+For a new native build, use the same committed revision on main for both steps. Run the TestFlight script above and the workflow in `check` mode. Set the version in the repository variable `TALOS_IOS_BASELINE` before checking. Linux and macOS can produce different Expo fingerprints. Pair them only after verifying the IPA for that revision. Set the variable to a JSON object with these fields.
+
+- `version` is the iOS marketing version.
+- `runtime` is the verified IPA fingerprint, also in the saved build's runtime.json under `hash`.
+- `linux` and `digest` are the Linux fingerprint and payload digest in the check summary.
+
+When changing versions, pause automatic publication by clearing the Linux fingerprint until the new binary is ready. The Worker targets one active iOS runtime. Other builds retain their last working update.
+
+Run the workflow on main with `publish` to retry a release. Use `rollback` to sign a fresh return to the embedded app. Allow a minute for the Worker cache, then reopen online twice. Offline clients keep their cached version until they connect. Automatic publishing pauses after rollback. Use `republish` with a known good first-parent SHA to resume, even for identical content. Every publication still requires the matching Linux fingerprint. Never promote an older manifest by changing the latest tag. The client compares timestamps.
+
+The GitHub environment `talos-ota` allows main and stable release tags. Store the private PEM as `TALOS_OTA_KEY` and a fine-grained token with Contents write access only to `rjschie/talos-ota` as `TALOS_OTA_TOKEN`. Keep an encrypted backup of the key outside Git. Replacing the trusted certificate requires a new TestFlight build and Worker deployment. In `talos/ota`, run `node check.mjs` before `wrangler deploy`. The Worker needs only the public certificate.
 
 ## Private iPhone notifications
 

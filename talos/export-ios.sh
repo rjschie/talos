@@ -29,7 +29,19 @@ cp "$out/export/Talos.ipa" "$tmp/Talos.ipa"
 ditto -x -k "$tmp/Talos.ipa" "$tmp"
 app="$tmp/Payload/Talos.app"
 read_plist() { plutil -extract "$1" raw "$2"; }
-[[ "$(read_plist EXUpdatesEnabled "$app/Expo.plist")" == false ]] || fail "Expo updates must be disabled."
+expo="$app/Expo.plist"
+[[ $(read_plist EXUpdatesEnabled "$expo") == true ]]
+[[ $(read_plist EXUpdatesURL "$expo") == https://talos-ota.rjschie.workers.dev/ios ]]
+[[ $(read_plist EXUpdatesCodeSigningMetadata.keyid "$expo") == main ]]
+[[ $(read_plist EXUpdatesCodeSigningMetadata.alg "$expo") == rsa-v1_5-sha256 ]]
+[[ $(read_plist EXUpdatesCodeSigningCertificate "$expo") == "$(cat "$(dirname "$0")/ota/certificate.pem")" ]]
+[[ $(read_plist EXUpdatesConfigCodeSigningAllowUnsignedManifests "$expo" 2>/dev/null || true) != true ]]
+runtime=$(read_plist EXUpdatesRuntimeVersion "$expo")
+if [[ "$runtime" == file:fingerprint ]]; then runtime=$(cat "$app/EXUpdates.bundle/fingerprint"); fi
+[[ "$runtime" == "$(jq -er .hash "$out/runtime.json")" ]]
+[[ -s "$app/main.jsbundle" && -s "$app/EXUpdates.bundle/app.manifest" ]]
+[[ "$runtime" =~ ^[a-f0-9]{40}$ ]] || fail "Missing iOS runtime fingerprint"
+echo "Verified signed iOS updates for $runtime"
 for target in "$app" "$app"/PlugIns/*.appex; do
   plist="$target/Info.plist"
   [[ "$(read_plist CFBundleVersion "$plist")" == "$build" ]] || fail "Unexpected build number in $plist"

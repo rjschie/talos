@@ -32,7 +32,17 @@ function mobileConfig(source) {
   return source
     .replace(/    relyingParty: "clerk.t3.codes",\n/g, "")
     .replace(/(?:\/\/ Copied thread links.*\n)?const HOSTED_APP_HOST = "app.t3.codes";\n/, "")
-    .replace(/  updates: \{\n[^]*?\n  \},/, "  updates: { enabled: false },")
+    .replace(
+      /  updates: \{\n[^]*?\n  \},/,
+      `  updates: APP_VARIANT === "production" && repoEnv.TALOS_IOS_OTA === "1" ? {
+    enabled: true,
+    url: "https://talos-ota.rjschie.workers.dev/ios",
+    codeSigningCertificate: "../../talos/ota/certificate.pem",
+    codeSigningMetadata: { keyid: "main", alg: "rsa-v1_5-sha256" },
+    checkAutomatically: "ON_LOAD",
+    fallbackToCacheTimeout: 0,
+  } : { enabled: false },`,
+    )
     .replace(/    (?:associatedDomains|intentFilters): \[\n[^]*?\n    \],\n/g, "")
     .replace(
       /    (?:\/\/ Avoid Personal Team fallback:.*\n    )?appleTeamId: "ARK85ZXQ4Z",/,
@@ -615,6 +625,7 @@ function apply(dir, files) {
   expect("apps/desktop/src/app/DesktopEnvironment.ts", product.id);
   expect("apps/mobile/app.config.ts", 'scheme: "talos"');
   expect("apps/mobile/app.config.ts", product.id);
+  expect("apps/mobile/app.config.ts", "https://talos-ota.rjschie.workers.dev/ios");
   const installer = "scripts/mobile-native-client.ts";
   expect(installer, product.id + ".dev");
   expect(installer, product.name + "Dev.xcworkspace");

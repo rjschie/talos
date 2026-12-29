@@ -51,6 +51,7 @@ function archive(tree) {
     const [info, file] = entry.split("\t");
     if (file === ".github/workflows/talos-sync.yml") continue;
     if (file === ".github/workflows/talos-release.yml") continue;
+    if (file === ".github/workflows/talos-ota.yml") continue;
     const dest =
       file === "README.md"
         ? "talos/upstream-README.md"
