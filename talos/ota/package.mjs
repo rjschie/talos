@@ -14,7 +14,7 @@ export function pack(input, output, version) {
   NodeAssert.match(version, /^\d+\.\d+\.\d+$/);
   const { bundle, assets } = JSON.parse(NodeFS.readFileSync(NodePath.join(input, "metadata.json")))
     .fileMetadata.ios;
-  NodeAssert.match(bundle, /^_expo\/static\/js\/ios\/[\w-]+\.hbc$/);
+  NodeAssert.match(bundle, /^_expo\/static\/js\/ios\/[\w-]+-[a-f0-9]{32}\.hbc$/);
   NodeFS.mkdirSync(output);
   function asset(path, ext) {
     const bytes = NodeFS.readFileSync(NodePath.join(input, path));
@@ -45,9 +45,12 @@ export function pack(input, output, version) {
       },
     },
   };
-  const json = JSON.stringify(payload);
+  // Hermes records Expo's random temporary path. Compare Metro's content-addressed
+  // bundle name, but still sign the SHA-256 of the exact bytecode clients download.
+  const digest = hash(JSON.stringify({ ...payload, launchAsset: bundle }));
+  const json = JSON.stringify({ ...payload, metadata: { digest } });
   NodeFS.writeFileSync(NodePath.join(output, "payload.json"), json);
-  return hash(json);
+  return digest;
 }
 
 export function envelope(runtimeVersion, key, payload, tag) {
@@ -56,7 +59,6 @@ export function envelope(runtimeVersion, key, payload, tag) {
   let message;
   if (payload) {
     NodeAssert.match(tag, /^ios-[0-9]+-[0-9]+$/);
-    const digest = hash(JSON.stringify(payload));
     for (const asset of [payload.launchAsset, ...payload.assets]) {
       asset.url =
         "https://github.com/rjschie/talos-ota/releases/download/" +
@@ -69,7 +71,6 @@ export function envelope(runtimeVersion, key, payload, tag) {
       id: NodeCrypto.randomUUID(),
       createdAt,
       runtimeVersion,
-      metadata: { digest },
       ...payload,
     };
   } else {
