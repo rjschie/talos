@@ -220,33 +220,39 @@ function transform(file, source) {
       .replaceAll('join(bin, "t3")', 'join(bin, "talos")');
   if (file.includes("invocation.test"))
     text = text.replaceAll('"PATH=$PATH" t3 browser', '"PATH=$PATH" talos browser');
-  // The archive and older launchers still need t3.exe. Give the same binary its
+  // Archives and older launchers still need t3 or t3.exe. Give the same binary its
   // Talos name before validation, including on upgrades from a cached install.
   if (file === "apps/server/src/cloud/pinnedRuntime.ts")
     text = text
-      .replace('platform === "win32" ? "t3.exe"', 'platform === "win32" ? "talos.exe"')
-      .replace("/^t3(?:\\.exe)?$/i", "/^(?:t3(?:\\.exe)?|talos\\.exe)$/i")
+      .replace(
+        'platform === "win32" ? "t3.exe" : "t3"',
+        'platform === "win32" ? "talos.exe" : "talos"',
+      )
+      .replace("/^t3(?:\\.exe)?$/i", "/^(?:t3|talos)(?:\\.exe)?$/i")
       .replace(
         "const installFromArchive =",
-        `const linkWindowsRuntime = (input: PinnedRuntimeInstallInput, dir: string) =>
-  input.fs.link(input.path.join(dir, "t3.exe"), input.path.join(dir, "talos.exe")).pipe(
-    Effect.mapError((cause) => new PinnedRuntimeInstallError({ step: "linking talos.exe", cause })),
+        `const archiveEntry = (input: PinnedRuntimeInstallInput, dir: string) =>
+  input.path.join(dir, input.platform === "win32" ? "t3.exe" : "t3");
+
+const linkTalosRuntime = (input: PinnedRuntimeInstallInput, dir: string) =>
+  input.fs.link(archiveEntry(input, dir), input.path.join(dir, input.platform === "win32" ? "talos.exe" : "talos")).pipe(
+    Effect.mapError((cause) => new PinnedRuntimeInstallError({ step: "linking the Talos runtime", cause })),
   );
 
 const installFromArchive =`,
       )
       .replace(
         "yield* installFromArchive(input, stagingDir, archive);",
-        '$&\n    if (input.platform === "win32") yield* linkWindowsRuntime(input, stagingDir);',
+        "$&\n    yield* linkTalosRuntime(input, stagingDir);",
       )
       .replace(
         /const alreadyPinned =\s+entryExists && Option.isSome\(sentinel\) && sentinel.value.trim\(\) === input.version;/,
         `const complete = Option.isSome(sentinel) && sentinel.value.trim() === input.version;
-  const legacy = complete && !entryExists && input.platform === "win32" &&
-    (yield* fs.exists(input.path.join(paths.versionDir, "t3.exe")).pipe(
-      Effect.mapError((cause) => new PinnedRuntimeInstallError({ step: "checking t3.exe", cause })),
+  const legacy = complete && !entryExists &&
+    (yield* fs.exists(archiveEntry(input, paths.versionDir)).pipe(
+      Effect.mapError((cause) => new PinnedRuntimeInstallError({ step: "checking the legacy runtime", cause })),
     ));
-  if (legacy) yield* linkWindowsRuntime(input, paths.versionDir);
+  if (legacy) yield* linkTalosRuntime(input, paths.versionDir);
   const alreadyPinned = complete && (entryExists || legacy);`,
       );
   if (file === "apps/server/src/serviceLauncher.ts")
@@ -254,14 +260,86 @@ const installFromArchive =`,
       .replace('join(localAppData, "t3code", unitName)', 'join(localAppData, "talos", unitName)')
       .replace(
         'process.platform === "win32" ? "t3.exe" : "t3"',
-        'process.platform !== "win32" ? "t3" : NodeFS.existsSync(NodePath.join(versionDir, "talos.exe")) ? "talos.exe" : "t3.exe"',
+        `process.platform === "win32" ? "talos.exe" : "talos";
+  const preferred = NodePath.join(versionDir, executableName);
+  const legacy = NodePath.join(versionDir, executableName.replace("talos", "t3"))`,
       )
-      .replace('t3\\.exe" "__service-launcher"', '(?:talos|t3)\\.exe" "__service-launcher"')
-      .replace("${version}${suffix}", '${version}${suffix.replace("t3.exe", "talos.exe")}');
+      .replace(
+        "entryPath: NodePath.join(versionDir, executableName)",
+        "entryPath: NodeFS.existsSync(preferred) ? preferred : legacy",
+      )
+      .replaceAll(String.raw`[\\/]t3`, String.raw`[\\/](?:talos|t3)`)
+      .replaceAll(
+        'const [, prefix = "", current = "", suffix = ""] = match;',
+        'const [, prefix = "", current = "", oldSuffix = ""] = match;\n  const suffix = oldSuffix.replace("t3", "talos");',
+      )
+      .replace(
+        "SERVICE_UNIT_LAUNCHER_COPY.test(contents) ? contents",
+        'SERVICE_UNIT_LAUNCHER_COPY.test(contents) ? contents.replace(SERVICE_UNIT_LAUNCHER_COPY, (path) => path.replace("t3", "talos"))',
+      )
+      .replaceAll("NodePath.basename(entryPath)", '"talos"')
+      .replace(
+        "compareExactServiceVersions(current, version) >= 0) return;",
+        '(compareExactServiceVersions(current, version) > 0 || (current === version && NodeFS.existsSync(NodePath.join(launcherDir, "talos"))))) return;',
+      );
   if (file.endsWith("/servicePreflight.ts"))
-    text = text.replace("t3(?:\\.exe)?", "(?:t3(?:\\.exe)?|talos\\.exe)");
+    text = text
+      .replace("t3(?:\\.exe)?", "(?:t3|talos)(?:\\.exe)?")
+      .replaceAll("\\/t3$/", "\\/(?:t3|talos)$/")
+      .replace(
+        '!program.endsWith("/runtime/launcher/t3")',
+        String.raw`!/\/runtime\/launcher\/(?:t3|talos)$/.test(program)`,
+      )
+      .replace("/^t3 v/", "/^(?:t3|talos) v/i");
+  if (file.endsWith("/cli/invocation.ts"))
+    text = text
+      .replace("\\/t3$/", "\\/(?:t3|talos)$/")
+      .replace('resolveCommandPath("t3")', 'resolveCommandPath("talos")');
   if (file.includes("serviceLauncherClient"))
-    text = text.replaceAll("t3.cmd", "talos.cmd").replaceAll("t3.exe", "talos.exe");
+    text = text
+      .replaceAll("t3.cmd", "talos.cmd")
+      .replaceAll("t3.exe", "talos.exe")
+      .replaceAll('"t3"', '"talos"')
+      .replaceAll('/t3"', '/talos"');
+  if (file === "scripts/install.sh")
+    text = text
+      .replace(
+        '  "${staging}/t3" --version',
+        '  ln "${staging}/t3" "${staging}/talos"\n  "${staging}/talos" --version',
+      )
+      .replace(
+        'step "Setting up the',
+        '[ -x "${target_dir}/talos" ] || ln "${target_dir}/t3" "${target_dir}/talos"\n\nstep "Setting up the',
+      )
+      .replace("*/t3) return", "*/t3|*/talos) return")
+      .replace('launcher_script "${target_dir}/t3"', 'launcher_script "${target_dir}/talos"')
+      .replace("run ${target_dir}/t3 directly", "run ${target_dir}/talos directly");
+  if (file === "packages/ssh/src/tunnel.ts")
+    text = text
+      .replace(
+        'if ! "$T3_STAGING/t3"',
+        'ln "$T3_STAGING/t3" "$T3_STAGING/talos"\n  if ! "$T3_STAGING/talos"',
+      )
+      .replace(
+        'if t3_runtime_ready; then exec "$T3_RUNTIME_DIR/t3"',
+        'if t3_runtime_ready && [ -x "$T3_RUNTIME_DIR/talos" ]; then exec "$T3_RUNTIME_DIR/talos"',
+      )
+      .replace(
+        'mv "$T3_STAGING" "$T3_RUNTIME_DIR"\nfi',
+        'mv "$T3_STAGING" "$T3_RUNTIME_DIR"\nelif [ ! -x "$T3_RUNTIME_DIR/talos" ]; then\n  ln "$T3_RUNTIME_DIR/t3" "$T3_RUNTIME_DIR/talos"\nfi',
+      )
+      .replace('exec "$T3_RUNTIME_DIR/t3"', 'exec "$T3_RUNTIME_DIR/talos"');
+  if (file.endsWith("/cli/update.test.ts"))
+    text = text.replaceAll('HostProcess.InvokedAs, "t3"', 'HostProcess.InvokedAs, "talos"');
+  if (file.endsWith("/bootService.test.ts"))
+    text = text.replace('"versions", "1.2.4", "t3"', '"versions", "1.2.4", "talos"');
+  if (file.endsWith("/pinnedRuntime.test.ts"))
+    text = text.replace('paths.versionDir, "t3"', 'paths.versionDir, "talos"');
+  if (/\/(serviceLauncher|bootService|install)\.test\.ts$/.test(file))
+    text = text
+      .replace(/(versions\/[^/"\s]+|runtime\/launcher)\/t3\b(?!\.exe)/g, "$1/talos")
+      .replaceAll('launcherDir, "t3"', 'launcherDir, "talos"')
+      .replaceAll('versionDir, "t3"', 'versionDir, "talos"');
   if (file === "scripts/install.ps1")
     text = text
       .replace(
@@ -569,14 +647,23 @@ function apply(dir, files) {
   }
   expect("scripts/install.ps1", 'Join-Path $binDir "talos.cmd"');
   expect("scripts/install.ps1", '& (Join-Path $staging "talos.exe") --version');
-  expect("apps/server/src/cloud/pinnedRuntime.ts", "yield* linkWindowsRuntime(input, stagingDir)");
+  expect("apps/server/src/cloud/pinnedRuntime.ts", "yield* linkTalosRuntime(input, stagingDir)");
   expect(
     "apps/server/src/cloud/pinnedRuntime.ts",
-    "yield* linkWindowsRuntime(input, paths.versionDir)",
+    "yield* linkTalosRuntime(input, paths.versionDir)",
   );
   expect("scripts/install.ps1", "Join-Path $targetDir 'talos.exe'");
   expect("apps/server/src/cloud/pinnedRuntime.ts", 'platform === "win32" ? "talos.exe"');
-  expect("apps/server/src/serviceLauncher.ts", 'NodePath.join(versionDir, "talos.exe")');
+  expect(
+    "apps/server/src/serviceLauncher.ts",
+    'process.platform === "win32" ? "talos.exe" : "talos"',
+  );
+  expect(
+    "apps/server/src/cloud/pinnedRuntime.ts",
+    'entryPath: path.join(versionDir, platform === "win32" ? "talos.exe" : "talos")',
+  );
+  expect("scripts/install.sh", 'launcher_script "${target_dir}/talos"');
+  expect("packages/ssh/src/tunnel.ts", 'ln "$T3_RUNTIME_DIR/t3" "$T3_RUNTIME_DIR/talos"');
   expect("scripts/install.sh", "${bin_dir}/talos");
 }
 module.exports = { apply, roots, sources, transform };

@@ -20,7 +20,7 @@ node talos/prepare.cjs
 vp run build:desktop
 ```
 
-The overlay changes the disposable checkout. Keep edits here in the fork and recreate the build directory when the fork changes. The CLI launcher is `talos`. Windows installs run `talos.exe` with a hard link to the archive binary for older launchers. macOS keeps `runtime/launcher/t3` to preserve privacy grants. Installers must ship as Talos release assets. The upstream scripts in the source tree install T3 Code.
+The overlay changes the disposable checkout. Keep edits here in the fork and recreate the build directory when the fork changes. The CLI launcher is `talos`. Linux and macOS run `talos`. Windows runs `talos.exe`. Each version keeps the original archive name as a hard link for older launchers. On macOS, the background service now runs `~/.talos/runtime/launcher/talos`. If you previously granted Full Disk Access to the old launcher, you may need to grant it again for the new path. Installers must ship as Talos release assets. The upstream scripts in the source tree install T3 Code.
 
 ## Replaying stable upgrades
 
