@@ -65,11 +65,10 @@ Compare the highest stable tag with GitHub's latest published release.
 
 ```sh
 bash talos/latest-tag.sh
-gh release view -R rjschie/talos --json tagName,isDraft,isPrerelease
-gh release download -R rjschie/talos --pattern BUILD.txt --output -
+gh release view -R rjschie/talos --json tagName,isDraft,isPrerelease,body
 ```
 
-If the stable release is public and its tag and BUILD.txt commit match the first command, save that exact line as `$builder/completed` using `printf '%s\n' 'vX.Y.Z FULL_COMMIT_SHA' > "$builder/completed"`. A missing or different marker tells the agent to build the highest stable tag. Leave it missing only if you intend to publish that tag or no stable tag exists.
+If the stable release is public and its tag and commit in the release notes match the first command, save that exact line as `$builder/completed` using `printf '%s\n' 'vX.Y.Z FULL_COMMIT_SHA' > "$builder/completed"`. A missing or different marker tells the agent to build the highest stable tag. Leave it missing only if you intend to publish that tag or no stable tag exists.
 
 When ready to publish, install the agent. It runs at login and every 15 minutes while the Mac is awake.
 

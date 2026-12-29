@@ -19,8 +19,8 @@ export const importT3History = makeIpcMethod({
       }
       return importDialog.showMessageBoxSync({
         type: "warning", title: "Import from T3 Code",
-        message: "Add T3 Code history to Talos?",
-        detail: "Finish active work and quit T3 Code first. Talos will restart, back up this profile and add projects, new threads and attachments from " + source + ". Threads already in Talos are skipped, including later T3 messages in them. Talos keeps its settings and pairings. Imported schedules start paused. T3 Code stays unchanged.",
+        message: "Import T3 Code history and preferences?",
+        detail: "Finish active work and quit T3 Code first. Talos will restart, back up this profile and add projects, new threads and attachments from " + source + ". Threads already in Talos are skipped, including later T3 messages in them. Talos keeps customized preferences and shortcuts. T3 fills missing settings and replaces stock defaults. Talos adds missing actions with automatic runs off. Commands and preview URLs may contain secrets. Talos keeps its accounts, credentials, permissions and pairings. Imported schedules start paused. T3 Code stays unchanged.",
         buttons: ["Cancel", "Import and restart"], defaultId: 0, cancelId: 0,
       }) === 1;
     });
@@ -38,7 +38,7 @@ const finish = `
               environment.path.join(environment.homeDirectory, ".t3", "userdata"), environment.stateDir,
             );
             dialog.showMessageBoxSync({
-              type: "info", title: "Talos", message: "T3 Code history imported",
+              type: "info", title: "Talos", message: "T3 Code import complete",
               detail: "Threads added: " + added + ". Already in Talos: " + skipped + ". Backup: " + backup,
             });
           } catch (error) {
@@ -92,7 +92,7 @@ module.exports = function addHistoryImport(file, text) {
           <div className="flex min-h-10 flex-wrap items-center justify-between gap-3">
             <div className="flex-1">
               <p className="text-sm font-medium">Bring over T3 Code history</p>
-              <p className="text-xs text-muted-foreground">Copy projects, threads and attachments from this computer.</p>
+              <p className="text-xs text-muted-foreground">Copy projects, threads, attachments, actions, preferences and keyboard shortcuts.</p>
             </div>
             ${button}
           </div>
@@ -105,7 +105,7 @@ module.exports = function addHistoryImport(file, text) {
     case "apps/web/src/components/settings/SettingsPanels.tsx":
       return text.replace(
         "<MobileAppSettingsRow />",
-        '<MobileAppSettingsRow />\n        {window.desktopBridge?.importT3History && <SettingsRow title="T3 Code history" description="Back up Talos and add new T3 Code threads. Existing threads stay unchanged." control={' +
+        '<MobileAppSettingsRow />\n        {window.desktopBridge?.importT3History && <SettingsRow title="T3 Code history" description="Back up Talos, add new threads and actions, and import preferences and keyboard shortcuts." control={' +
           button +
           "} />}",
       );

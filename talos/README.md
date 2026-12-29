@@ -20,7 +20,7 @@ node talos/prepare.cjs
 vp run build:desktop
 ```
 
-The overlay changes the disposable checkout. Keep edits here in the fork and recreate the build directory when the fork changes. The CLI launcher is `talos`. The archive still contains a binary named `t3`. Installers must ship as Talos release assets. The upstream scripts in the source tree install T3 Code.
+The overlay changes the disposable checkout. Keep edits here in the fork and recreate the build directory when the fork changes. The CLI launcher is `talos`. Linux and macOS run `talos`. Windows runs `talos.exe`. Each version keeps the original archive name as a hard link for older launchers. On macOS, the background service now runs `~/.talos/runtime/launcher/talos`. If you previously granted Full Disk Access to the old launcher, you may need to grant it again for the new path. Installers must ship as Talos release assets. The upstream scripts in the source tree install T3 Code.
 
 ## Replaying stable upgrades
 
@@ -32,7 +32,11 @@ Pushes to `talos/**` branches also run the replay with read-only permissions. Da
 
 On the computer with your T3 Code history, finish active work in both apps. Quit T3 Code and stop any separate T3 Code or Talos servers. In Talos desktop, choose **Import from T3 Code** on Welcome or in **Settings → About**. Select **Import and restart** to confirm.
 
-Talos backs up your profile under `~/.talos/before-t3-*/userdata`. It reads `~/.t3/userdata`, matches projects by workspace path and creates missing projects. It adds new threads and their referenced attachments. Your Talos settings, identity, pairings and existing threads stay intact. T3 credentials and pairings stay in T3.
+Talos backs up your profile under `~/.talos/before-t3-*/userdata`. It reads `~/.t3/userdata`, matches projects by workspace path and creates missing projects. It adds new threads and their referenced attachments. Talos keeps customized preferences and keyboard shortcuts. T3 fills missing settings and replaces values that match the current Talos defaults, even if you chose those defaults yourself. Each import compares the current values, so a previously imported preference that differs from the default also takes priority. Talos keeps custom shortcuts for the same command or the same key combination in the same context.
+
+Talos keeps its credentials, provider accounts, browser profiles, identity, permissions, pairings and existing threads. The importer skips custom search URLs and machine-specific paths.
+
+Talos adds missing default and project actions. It keeps existing actions when IDs match or when both the name and command match. Imported actions keep their IDs for keyboard shortcuts. Automatic runs on worktree creation and thread settlement start off. Review commands and preview URLs under **Settings → Projects → Actions** before running them. Commands and URLs are copied as written, including any secrets you put directly in them.
 
 You can repeat the import. Talos skips threads it already has by ID, including any messages added to those threads later in T3. Continue each imported conversation in Talos. The confirmation shows the thread counts and backup location. If an attachment conflicts or validation fails, fix the reported problem and retry.
 
@@ -54,9 +58,9 @@ Push feature work on branches. Pushes to main run validation only. Scheduled and
 
 To release a batch of your own changes, push a new, higher `vX.Y.Z` tag on the chosen first-parent commit of main. Both annotated and lightweight tags work. The tag authorizes publication. Preview and nightly tags are ignored.
 
-The Mac login agent checks the fork at login and every 15 minutes while the Mac is awake. The agent can publish a manual Talos tag while upstream sync is off. If the agent is disabled, the tag waits until the agent runs. If several tags arrive while offline, only the highest stable version ships. It dispatches **Package Talos** for Windows and Linux at the same commit and builds the Apple Silicon server and desktop locally. It retries failures and stops a superseded build before promotion. Windows packages are unsigned. Add release notes in `talos/release-notes/vX.Y.Z.md` before tagging. The publisher uses that file for the GitHub release description when present. Otherwise it uses `BUILD.txt`, which always ships as an asset with the commit and upstream pin. No job deploys to a running VPS.
+The Mac login agent checks the fork at login and every 15 minutes while the Mac is awake. The agent can publish a manual Talos tag while upstream sync is off. If the agent is disabled, the tag waits until the agent runs. If several tags arrive while offline, only the highest stable version ships. It dispatches **Package Talos** for Windows and Linux at the same commit and builds the Apple Silicon server and desktop locally. It retries failures and stops a superseded build before promotion. Windows packages are unsigned. The publisher generates download links and records the Talos commit and upstream pin in the release notes. Add optional changes in `talos/release-notes/vX.Y.Z.md` before tagging. Published server archives use `talos-` starting with v0.2.1. The build and embedded WSL runtime keep the original internal filenames. No job deploys to a running VPS.
 
-The Mac publisher opens a [GitHub release](https://github.com/rjschie/talos/releases) draft. It signs and notarizes the Apple silicon build and uploads the Mac files. GitHub Actions attaches the Windows and Linux packages to the same draft. The publisher creates `SHA256SUMS` from GitHub's asset digests, adds `BUILD.txt`, and publishes the draft as latest. No release binaries pass back through the Mac. The temporary Mac build directory is removed on exit.
+The Mac publisher opens a [GitHub release](https://github.com/rjschie/talos/releases) draft. It signs and notarizes the Apple silicon build and uploads the Mac files. GitHub Actions attaches the Windows and Linux packages to the same draft. The publisher creates `SHA256SUMS` from GitHub's asset digests and publishes the draft as latest. No release binaries pass back through the Mac. The temporary Mac build directory is removed on exit.
 
 [Restore the Mac builder](builder.md) covers setup, signing keys, preflight checks, and recovery after replacing a Mac.
 

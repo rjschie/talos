@@ -2,6 +2,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 
+const [upstreamTag] = fs.readFileSync(path.join(__dirname, "upstream"), "utf8").split(" ");
+assert.match(upstreamTag, /^v\d+\.\d+\.\d+$/);
+const upstreamLabel = "T3 Code " + upstreamTag;
+
 const product = {
   name: "Talos",
   id: "com.rjschie.talos",
@@ -55,7 +59,7 @@ function mobileConfig(source) {
 
 function transform(file, source) {
   const { name, id, home, port, command, repository } = product;
-  // Keep protocol identifiers, workspace imports, archive names and the bundled t3 executable.
+  // Keep protocol identifiers, workspace imports and the bundled t3 executable.
   let text = source
     .replaceAll("T3 Code", name)
     .replaceAll("t3code_home", "talos_home")
@@ -146,6 +150,37 @@ function transform(file, source) {
     .replaceAll("t3code-${domain}-", "talos-${domain}-")
     .replaceAll("t3code-PC-", "talos-PC-")
     .replaceAll("host t3 ", "host talos ");
+  // Only the published filename changes. Windows extracts the original t3- directory.
+  if (file === "packages/shared/src/cliRelease.ts")
+    text = text.replace(
+      "return `t3-${version}-",
+      'const prefix = version === "0.2.0" ? "t3" : "talos";\n  return `${prefix}-${version}-',
+    );
+  if (file === "packages/ssh/src/tunnel.ts")
+    text = text.replace(
+      'T3_ARCHIVE="t3-',
+      'T3_PREFIX=talos\n  if [ "$T3_ARCHIVE_VERSION" = "0.2.0" ]; then T3_PREFIX=t3; fi\n  T3_ARCHIVE="$T3_PREFIX-',
+    );
+  if (file === "scripts/install.sh")
+    text = text.replace(
+      'stem="t3-',
+      'prefix=talos\nif [ "$version" = "0.2.0" ]; then prefix=t3; fi\nstem="${prefix}-',
+    );
+  if (file === "scripts/install.ps1")
+    text = text.replace(
+      '$archive = "$stem.zip"',
+      '$archive = if ($version -eq "0.2.0") { "$stem.zip" } else { "talos-$version-win32-$arch.zip" }',
+    );
+  if (
+    [
+      "apps/server/src/cloud/pinnedRuntime.test.ts",
+      "apps/server/src/cloud/selfUpdate.test.ts",
+      "scripts/install.test.ts",
+    ].includes(file)
+  )
+    text = text
+      .replaceAll("t3-${version}-linux-", "talos-${version}-linux-")
+      .replaceAll("t3-1.1.0-linux-", "talos-1.1.0-linux-");
   if (file === "scripts/install.sh" || file === "scripts/install.ps1") {
     text = text
       .replaceAll("t3 $", "Talos $")
@@ -185,6 +220,144 @@ function transform(file, source) {
       .replaceAll('join(bin, "t3")', 'join(bin, "talos")');
   if (file.includes("invocation.test"))
     text = text.replaceAll('"PATH=$PATH" t3 browser', '"PATH=$PATH" talos browser');
+  // Archives and older launchers still need t3 or t3.exe. Give the same binary its
+  // Talos name before validation, including on upgrades from a cached install.
+  if (file === "apps/server/src/cloud/pinnedRuntime.ts")
+    text = text
+      .replace(
+        'platform === "win32" ? "t3.exe" : "t3"',
+        'platform === "win32" ? "talos.exe" : "talos"',
+      )
+      .replace("/^t3(?:\\.exe)?$/i", "/^(?:t3|talos)(?:\\.exe)?$/i")
+      .replace(
+        "const installFromArchive =",
+        `const archiveEntry = (input: PinnedRuntimeInstallInput, dir: string) =>
+  input.path.join(dir, input.platform === "win32" ? "t3.exe" : "t3");
+
+const linkTalosRuntime = (input: PinnedRuntimeInstallInput, dir: string) =>
+  input.fs.link(archiveEntry(input, dir), input.path.join(dir, input.platform === "win32" ? "talos.exe" : "talos")).pipe(
+    Effect.mapError((cause) => new PinnedRuntimeInstallError({ step: "linking the Talos runtime", cause })),
+  );
+
+const installFromArchive =`,
+      )
+      .replace(
+        "yield* installFromArchive(input, stagingDir, archive);",
+        "$&\n    yield* linkTalosRuntime(input, stagingDir);",
+      )
+      .replace(
+        /const alreadyPinned =\s+entryExists && Option.isSome\(sentinel\) && sentinel.value.trim\(\) === input.version;/,
+        `const complete = Option.isSome(sentinel) && sentinel.value.trim() === input.version;
+  const legacy = complete && !entryExists &&
+    (yield* fs.exists(archiveEntry(input, paths.versionDir)).pipe(
+      Effect.mapError((cause) => new PinnedRuntimeInstallError({ step: "checking the legacy runtime", cause })),
+    ));
+  if (legacy) yield* linkTalosRuntime(input, paths.versionDir);
+  const alreadyPinned = complete && (entryExists || legacy);`,
+      );
+  if (file === "apps/server/src/serviceLauncher.ts")
+    text = text
+      .replace('join(localAppData, "t3code", unitName)', 'join(localAppData, "talos", unitName)')
+      .replace(
+        'process.platform === "win32" ? "t3.exe" : "t3"',
+        `process.platform === "win32" ? "talos.exe" : "talos";
+  const preferred = NodePath.join(versionDir, executableName);
+  const legacy = NodePath.join(versionDir, executableName.replace("talos", "t3"))`,
+      )
+      .replace(
+        "entryPath: NodePath.join(versionDir, executableName)",
+        "entryPath: NodeFS.existsSync(preferred) ? preferred : legacy",
+      )
+      .replaceAll(String.raw`[\\/]t3`, String.raw`[\\/](?:talos|t3)`)
+      .replaceAll(
+        'const [, prefix = "", current = "", suffix = ""] = match;',
+        'const [, prefix = "", current = "", oldSuffix = ""] = match;\n  const suffix = oldSuffix.replace("t3", "talos");',
+      )
+      .replace(
+        "SERVICE_UNIT_LAUNCHER_COPY.test(contents) ? contents",
+        'SERVICE_UNIT_LAUNCHER_COPY.test(contents) ? contents.replace(SERVICE_UNIT_LAUNCHER_COPY, (path) => path.replace("t3", "talos"))',
+      )
+      .replaceAll("NodePath.basename(entryPath)", '"talos"')
+      .replace(
+        "compareExactServiceVersions(current, version) >= 0) return;",
+        '(compareExactServiceVersions(current, version) > 0 || (current === version && NodeFS.existsSync(NodePath.join(launcherDir, "talos"))))) return;',
+      );
+  if (file.endsWith("/servicePreflight.ts"))
+    text = text
+      .replace("t3(?:\\.exe)?", "(?:t3|talos)(?:\\.exe)?")
+      .replaceAll("\\/t3$/", "\\/(?:t3|talos)$/")
+      .replace(
+        '!program.endsWith("/runtime/launcher/t3")',
+        String.raw`!/\/runtime\/launcher\/(?:t3|talos)$/.test(program)`,
+      )
+      .replace("/^t3 v/", "/^(?:t3|talos) v/i");
+  if (file.endsWith("/cli/invocation.ts"))
+    text = text
+      .replace("\\/t3$/", "\\/(?:t3|talos)$/")
+      .replace('resolveCommandPath("t3")', 'resolveCommandPath("talos")');
+  if (file.includes("serviceLauncherClient"))
+    text = text
+      .replaceAll("t3.cmd", "talos.cmd")
+      .replaceAll("t3.exe", "talos.exe")
+      .replaceAll('"t3"', '"talos"')
+      .replaceAll('/t3"', '/talos"');
+  if (file === "scripts/install.sh")
+    text = text
+      .replace(
+        '  "${staging}/t3" --version',
+        '  ln "${staging}/t3" "${staging}/talos"\n  "${staging}/talos" --version',
+      )
+      .replace(
+        'step "Setting up the',
+        '[ -x "${target_dir}/talos" ] || ln "${target_dir}/t3" "${target_dir}/talos"\n\nstep "Setting up the',
+      )
+      .replace("*/t3) return", "*/t3|*/talos) return")
+      .replace('launcher_script "${target_dir}/t3"', 'launcher_script "${target_dir}/talos"')
+      .replace("run ${target_dir}/t3 directly", "run ${target_dir}/talos directly");
+  if (file === "packages/ssh/src/tunnel.ts")
+    text = text
+      .replace(
+        'if ! "$T3_STAGING/t3"',
+        'ln "$T3_STAGING/t3" "$T3_STAGING/talos"\n  if ! "$T3_STAGING/talos"',
+      )
+      .replace(
+        'if t3_runtime_ready; then exec "$T3_RUNTIME_DIR/t3"',
+        'if t3_runtime_ready && [ -x "$T3_RUNTIME_DIR/talos" ]; then exec "$T3_RUNTIME_DIR/talos"',
+      )
+      .replace(
+        'mv "$T3_STAGING" "$T3_RUNTIME_DIR"\nfi',
+        'mv "$T3_STAGING" "$T3_RUNTIME_DIR"\nelif [ ! -x "$T3_RUNTIME_DIR/talos" ]; then\n  ln "$T3_RUNTIME_DIR/t3" "$T3_RUNTIME_DIR/talos"\nfi',
+      )
+      .replace('exec "$T3_RUNTIME_DIR/t3"', 'exec "$T3_RUNTIME_DIR/talos"');
+  if (file.endsWith("/cli/update.test.ts"))
+    text = text.replaceAll('HostProcess.InvokedAs, "t3"', 'HostProcess.InvokedAs, "talos"');
+  if (file.endsWith("/bootService.test.ts"))
+    text = text.replace('"versions", "1.2.4", "t3"', '"versions", "1.2.4", "talos"');
+  if (file.endsWith("/pinnedRuntime.test.ts"))
+    text = text.replace('paths.versionDir, "t3"', 'paths.versionDir, "talos"');
+  if (/\/(serviceLauncher|bootService|install)\.test\.ts$/.test(file))
+    text = text
+      .replace(/(versions\/[^/"\s]+|runtime\/launcher)\/t3\b(?!\.exe)/g, "$1/talos")
+      .replaceAll('launcherDir, "t3"', 'launcherDir, "talos"')
+      .replaceAll('versionDir, "t3"', 'versionDir, "talos"');
+  if (file === "scripts/install.ps1")
+    text = text
+      .replace(
+        '    & (Join-Path $staging "t3.exe")',
+        '    New-Item -ItemType HardLink -Path (Join-Path $staging "talos.exe") -Target (Join-Path $staging "t3.exe") | Out-Null\n    & (Join-Path $staging "talos.exe")',
+      )
+      .replace(
+        'Step "Setting up the',
+        `if (-not (Test-Path -LiteralPath (Join-Path $targetDir "talos.exe"))) {
+  New-Item -ItemType HardLink -Path (Join-Path $targetDir "talos.exe") -Target (Join-Path $targetDir "t3.exe") | Out-Null
+}
+
+Step "Setting up the`,
+      )
+      .replace("t3\\.exe$", "(?:t3|talos)\\.exe$")
+      .replaceAll("$targetDir 't3.exe'", "$targetDir 'talos.exe'");
+  if (file === "scripts/install.test.ts")
+    text = text.replace('upgrade.target, "t3.exe"', 'upgrade.target, "talos.exe"');
   if (file.includes("bootService"))
     text = text
       .replaceAll("t3code-PC-", "talos-PC-")
@@ -303,6 +476,32 @@ function transform(file, source) {
       )
       .replaceAll('author: "T3 Tools"', 'author: "Talos contributors"');
   }
+  if (file === "apps/web/src/components/settings/AboutVersionTitle.tsx")
+    text = text
+      .replace(
+        "inline-flex items-baseline gap-2",
+        "inline-flex flex-wrap items-baseline gap-x-2 gap-y-1",
+      )
+      .replace("{APP_VERSION}", "Talos {APP_VERSION}")
+      .replace(
+        "</code>",
+        `</code>\n      <span className="text-2xs text-muted-foreground">${upstreamLabel}</span>`,
+      );
+  if (file === "apps/mobile/src/features/settings/SettingsAboutRouteScreen.tsx")
+    text = text
+      .replace(
+        "{versionLabel}</Text>",
+        `Talos {versionLabel}</Text>\n        <Text className="text-sm text-foreground-muted">${upstreamLabel}</Text>`,
+      )
+      .replace(
+        "version: versionLabel",
+        'version: "Talos " + versionLabel + ", ' + upstreamLabel + '"',
+      );
+  if (file === "apps/mobile-nitro/src/features/settings/AboutScreens.tsx")
+    text = text.replace(
+      "detail={t3Platform().appVersion()}",
+      'detail={"Talos " + t3Platform().appVersion() + " · ' + upstreamLabel + '"}',
+    );
   text = require("./project-config.cjs")(file, text);
   return require("./import-overlay.cjs")(file, text);
 }
@@ -425,7 +624,20 @@ function apply(dir, files) {
     read("apps/mobile/app.config.ts"),
     /ARK85ZXQ4Z|d763fcb8|HOSTED_APP_HOST|clerk\.t3\.codes/,
   );
+  for (const file of [
+    "apps/web/src/components/settings/AboutVersionTitle.tsx",
+    "apps/mobile/src/features/settings/SettingsAboutRouteScreen.tsx",
+  ]) {
+    expect(file, upstreamLabel);
+    expect(file, "Talos {");
+  }
+  const nitroAbout = "apps/mobile-nitro/src/features/settings/AboutScreens.tsx";
+  if (fs.existsSync(path.join(dir, nitroAbout))) expect(nitroAbout, upstreamLabel);
   expect("apps/web/index.html", "Talos");
+  expect("packages/shared/src/cliRelease.ts", "${prefix}-${version}-${platformKey}");
+  expect("packages/ssh/src/tunnel.ts", "$T3_PREFIX-$T3_ARCHIVE_VERSION-");
+  expect("scripts/install.sh", 'stem="${prefix}-${version}-');
+  expect("scripts/install.ps1", "talos-$version-win32-$arch.zip");
   expect("packages/ssh/src/tunnel.ts", "command -v talos");
   expect("packages/shared/src/cliRelease.ts", product.repository);
   expect("apps/web/src/components/T3Wordmark.tsx", 'viewBox="20 20 88 88"');
@@ -434,7 +646,24 @@ function apply(dir, files) {
     assert.doesNotMatch(read(file), /npm install -g t3@|█|########## ########|~\\\.t3\)/);
   }
   expect("scripts/install.ps1", 'Join-Path $binDir "talos.cmd"');
-  expect("scripts/install.ps1", 'Join-Path $staging "t3.exe"');
+  expect("scripts/install.ps1", '& (Join-Path $staging "talos.exe") --version');
+  expect("apps/server/src/cloud/pinnedRuntime.ts", "yield* linkTalosRuntime(input, stagingDir)");
+  expect(
+    "apps/server/src/cloud/pinnedRuntime.ts",
+    "yield* linkTalosRuntime(input, paths.versionDir)",
+  );
+  expect("scripts/install.ps1", "Join-Path $targetDir 'talos.exe'");
+  expect("apps/server/src/cloud/pinnedRuntime.ts", 'platform === "win32" ? "talos.exe"');
+  expect(
+    "apps/server/src/serviceLauncher.ts",
+    'process.platform === "win32" ? "talos.exe" : "talos"',
+  );
+  expect(
+    "apps/server/src/cloud/pinnedRuntime.ts",
+    'entryPath: path.join(versionDir, platform === "win32" ? "talos.exe" : "talos")',
+  );
+  expect("scripts/install.sh", 'launcher_script "${target_dir}/talos"');
+  expect("packages/ssh/src/tunnel.ts", 'ln "$T3_RUNTIME_DIR/t3" "$T3_RUNTIME_DIR/talos"');
   expect("scripts/install.sh", "${bin_dir}/talos");
 }
 module.exports = { apply, roots, sources, transform };

@@ -23,16 +23,15 @@ bash talos/check-release.sh "$main"
 git checkout --quiet --detach "$COMMIT"
 node talos/replay.cjs
 tag="v$VERSION"
-read -r upstream revision <talos/upstream
-printf 'Talos %s\nCommit %s\nUpstream %s %s\n' "$VERSION" "$COMMIT" "$upstream" "$revision" > "$work/BUILD.txt"
+bash talos/release-notes.sh > "$work/notes.md"
 if ! draft=$(gh release view "$tag" -R "$repo" --json isDraft --jq .isDraft); then
-  notes="talos/release-notes/$tag.md"
-  [[ -s "$notes" ]] || notes="$work/BUILD.txt"
   gh release create "$tag" -R "$repo" --verify-tag --target "$COMMIT" --draft \
-    --title "Talos $VERSION" --notes-file "$notes"
+    --title "Talos $VERSION" --notes-file "$work/notes.md"
 elif [[ "$draft" != true ]]; then
   [[ "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" == "$tag" ]]
   exit
+else
+  gh release edit "$tag" -R "$repo" --notes-file "$work/notes.md"
 fi
 run=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$repo/actions/workflows/talos-release.yml/dispatches" \
   -f ref=main -f "inputs[version]=$VERSION" -f "inputs[commit]=$COMMIT" --jq .workflow_run_id)
@@ -41,9 +40,9 @@ echo "https://github.com/$repo/actions/runs/$run"
 bash talos/build-mac.sh
 bash talos/check-release.sh HEAD
 [[ "$(gh release view "$tag" -R "$repo" --json isDraft --jq .isDraft)" == true ]]
-gh release upload "$tag" -R "$repo" --clobber release/Talos-"$VERSION"-arm64.{dmg,zip}{,.blockmap} \
-  release/latest-mac.yml release-cli/t3-"$VERSION"-darwin-arm64.tar.gz
+mv "release-cli/t3-$VERSION-darwin-arm64.tar.gz" "release-cli/talos-$VERSION-darwin-arm64.tar.gz"
+gh release upload "$tag" -R "$repo" --clobber release/Talos-"$VERSION"-arm64.{dmg,zip,zip.blockmap} \
+  release/latest-mac.yml release-cli/talos-"$VERSION"-darwin-arm64.tar.gz
 gh run watch "$run" -R "$repo" --exit-status --interval 10
-cp "$work/BUILD.txt" BUILD.txt
 bash talos/stage.sh
 GITHUB_REPOSITORY=$repo GITHUB_REF=refs/heads/main bash talos/publish.sh
