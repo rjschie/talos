@@ -12,7 +12,7 @@ cd apps/mobile
 export NODE_ENV=production
 fingerprint=$(node_modules/.bin/expo-updates fingerprint:generate --platform ios --workflow managed | jq -er '.hash | select(test("^[a-f0-9]{40}$"))')
 echo "Linux iOS fingerprint $fingerprint" | tee -a "$GITHUB_STEP_SUMMARY"
-if [[ "$MODE" == publish && "$fingerprint" != "$(jq -r .linux <<< "$BASELINE")" ]]; then
+if [[ "$MODE" != check && "$fingerprint" != "$(jq -r .linux <<< "$BASELINE")" ]]; then
   echo "::error::Native iOS changes require a new TestFlight build and baseline."
   exit 1
 fi
@@ -23,7 +23,11 @@ digest=$(node --input-type=module -e '
   console.log(pack(process.env.RUNNER_TEMP + "/ios", "ios-ota", process.env.T3CODE_MOBILE_VERSION));
 ')
 echo "iOS payload $digest" | tee -a "$GITHUB_STEP_SUMMARY"
-[[ "$MODE" == publish ]] || exit 0
+[[ "$MODE" != check ]] || exit 0
+if [[ "$MODE" == republish && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+  echo "publish=true" >> "$GITHUB_OUTPUT"
+  exit 0
+fi
 latest=$(curl -fsSL --retry 3 https://github.com/rjschie/talos-ota/releases/latest/download/update.json)
 runtime=$(jq -er .runtime <<< "$BASELINE")
 previous=$(jq -r --arg runtime "$runtime" '.body | fromjson | select(.runtimeVersion == $runtime) | .metadata.digest // "rollback"' <<< "$latest")

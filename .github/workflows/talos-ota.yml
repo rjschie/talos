@@ -2,13 +2,11 @@ name: Talos iOS updates
 on:
   release:
     types: [published]
-  push:
-    branches: [talos/ios-ota]
   workflow_dispatch:
     inputs:
       mode:
         type: choice
-        options: [check, publish, rollback]
+        options: [check, publish, republish, rollback]
         default: check
         required: true
       revision:
@@ -28,12 +26,12 @@ jobs:
     timeout-minutes: 25
     outputs:
       publish: ${{ steps.build.outputs.publish }}
-      sha: ${{ steps.source.outputs.sha }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           fetch-depth: 0
           persist-credentials: false
+      - run: node talos/ota/check.mjs
       - id: source
         env:
           REVISION: ${{ github.event.release.tag_name || inputs.revision || github.sha }}
@@ -45,14 +43,17 @@ jobs:
             [[ "$(gh release view --json tagName --jq .tagName)" == "$REVISION" ]]
           fi
           sha=$(git rev-parse --verify "$REVISION^{commit}")
-          if [[ "$GITHUB_EVENT_NAME" != push ]]; then
-            git rev-list --first-parent origin/main | grep -Fx "$sha"
+          git rev-list --first-parent origin/main | grep -Fx "$sha"
+          if ! git cat-file -e "$sha:talos/ota/export.sh" 2>/dev/null; then
+            echo "Predates Talos OTA. Skipping." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
           git checkout --detach "$sha"
-      - if: inputs.mode != 'rollback'
+      - if: steps.source.outputs.enabled == 'true' && inputs.mode != 'rollback'
         uses: ./.github/actions/setup-ci-deps
       - id: build
+        if: steps.source.outputs.enabled == 'true'
         env:
           MODE: ${{ inputs.mode || (github.event_name == 'release' && 'publish' || 'check') }}
           BASELINE: ${{ vars.TALOS_IOS_BASELINE }}
@@ -67,7 +68,7 @@ jobs:
 
   publish:
     needs: export
-    if: github.event_name != 'push' && needs.export.outputs.publish == 'true'
+    if: needs.export.outputs.publish == 'true'
     environment: talos-ota
     runs-on: ubuntu-24.04
     timeout-minutes: 15
