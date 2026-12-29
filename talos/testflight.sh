@@ -31,6 +31,18 @@ node_modules/.bin/expo prebuild --clean --platform ios --no-install
 # Expo leaves the share extension team unset. Xcode needs it on the target to assign the App Group.
 ruby -rxcodeproj -e '
   project = Xcodeproj::Project.open("ios/Talos.xcodeproj")
+  # Give iOS a new launch snapshot key after replacing the inherited artwork.
+  launch = project.files.find { |file| file.path == "Talos/SplashScreen.storyboard" }
+  abort "Unexpected Expo launch storyboard" unless launch
+  xml = File.read(launch.real_path)
+  abort "Missing fullscreen splash image" unless xml.gsub!("SplashScreenLegacy", "TalosGuardian")
+  File.rename("ios/Talos/Images.xcassets/SplashScreenLegacy.imageset",
+              "ios/Talos/Images.xcassets/TalosGuardian.imageset")
+  File.rename(launch.real_path, "ios/Talos/TalosLaunch.storyboard")
+  launch.name = "TalosLaunch.storyboard"
+  launch.path = "Talos/TalosLaunch.storyboard"
+  File.write(launch.real_path, xml)
+
   project.targets.each do |target|
     target.build_configurations.each do |config|
       config.build_settings["DEVELOPMENT_TEAM"] = ENV.fetch("TALOS_APPLE_TEAM_ID")
@@ -38,6 +50,7 @@ ruby -rxcodeproj -e '
   end
   project.save
 '
+plutil -replace UILaunchStoryboardName -string TalosLaunch ios/Talos/Info.plist
 for plist in ios/{Talos,ExpoWidgetsTarget,expo-sharing-extension}/Info.plist; do
   plutil -replace CFBundleVersion -string "$build" "$plist"
 done
