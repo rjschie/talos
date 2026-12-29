@@ -23,7 +23,7 @@ const roots = [
   "oxlint-plugin-t3code",
 ];
 const sources =
-  /\.(?:[cm]?[jt]sx?|json|html|webmanifest|swift|kt|xml|plist|pbxproj|sh|ps1|entitlements|kts)$/;
+  /\.(?:[cm]?[jt]sx?|json|html|webmanifest|swift|kt|xml|plist|pbxproj|nsh|sh|ps1|entitlements|kts)$/;
 function mobileConfig(source) {
   return source
     .replace(/    relyingParty: "clerk.t3.codes",\n/g, "")
@@ -162,6 +162,37 @@ function transform(file, source) {
     text = text
       .replaceAll("t3code-PC-", "talos-PC-")
       .replaceAll("t3code-task.xml", "talos-task.xml");
+  // Keep the Beta IPC label so existing installs still recognize the stable channel.
+  if (file === "apps/desktop/resources/installer.nsh") {
+    text = text
+      .replace("'Talos (Beta)'", "'Talos', 'Talos (Beta)'")
+      .replace(
+        '${OrIf} $1 == "Talos (Beta)"',
+        '${OrIf} $1 == "Talos"\n      ${OrIf} $1 == "Talos (Beta)"',
+      );
+  } else if (file.startsWith("apps/desktop/")) {
+    text = text
+      .replaceAll("Talos (Beta)", name)
+      .replace(
+        "displayName: `${APP_BASE_NAME} (${stageLabel})`",
+        'displayName: stageLabel === "Beta" ? APP_BASE_NAME : `${APP_BASE_NAME} (${stageLabel})`',
+      )
+      .replace(
+        "`${environment.branding.baseName} ${environment.branding.stageLabel}`",
+        'environment.displayName.replace(/[()]/g, "")',
+      )
+      .replace(
+        "`${baseName} (${incoming.value.stageLabel})`",
+        'incoming.value.stageLabel === "Beta" ? baseName : `${baseName} (${incoming.value.stageLabel})`',
+      )
+      .replace("`Talos ${stage}`", 'stage === "Beta" ? "Talos" : `Talos ${stage}`')
+      .replace("`Talos (${stage})`", 'stage === "Beta" ? "Talos" : `Talos (${stage})`');
+  }
+  if (file === "apps/web/src/branding.logic.ts")
+    text = text.replace(
+      'input.stageLabel.trim().toLowerCase() === "latest"',
+      '["latest", "beta"].includes(input.stageLabel.trim().toLowerCase())',
+    );
   if (file.includes("DesktopUpdates")) text = text.replaceAll('"pingdotgg"', '"rjschie"');
   if (file.includes("/resources/linux/"))
     text = text
@@ -321,6 +352,10 @@ function apply(dir, files) {
       path.join(dir, meta),
       path.join(dir, meta.replace("com.t3tools.t3code", product.id)),
     );
+  assert.equal(JSON.parse(read("apps/desktop/package.json")).productName, product.name);
+  expect("apps/desktop/src/app/DesktopEnvironment.ts", 'stageLabel === "Beta" ? APP_BASE_NAME');
+  expect("apps/desktop/src/app/DesktopAppIdentity.ts", "environment.displayName.replace");
+  expect("apps/web/src/branding.logic.ts", '["latest", "beta"].includes');
   expect("apps/desktop/src/app/DesktopApp.ts", "DEFAULT_DESKTOP_BACKEND_PORT = " + product.port);
   expect("apps/server/src/cloud/bootService.ts", product.id + ".service");
   expect("scripts/smoke-desktop-app.ts", "userdata/cli-command-first-launch");
