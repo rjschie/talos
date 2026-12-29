@@ -146,8 +146,35 @@ function transform(file, source) {
     .replaceAll("t3code-${domain}-", "talos-${domain}-")
     .replaceAll("t3code-PC-", "talos-PC-")
     .replaceAll("host t3 ", "host talos ");
+  if (file === "scripts/install.sh" || file === "scripts/install.ps1") {
+    text = text
+      .replaceAll("t3 $", "Talos $")
+      .replace(
+        /; releases before the self-contained CLI[^"\n]*/g,
+        ". Check https://github.com/rjschie/talos/releases for available builds.",
+      )
+      .replaceAll("A t3 earlier", "A talos earlier")
+      .replaceAll("another t3.", "another talos.")
+      .replaceAll("so t3 works", "so talos works")
+      .replace("dir//t3", "dir//talos");
+  }
+  if (file === "scripts/install.sh")
+    text = text
+      .replace("\\nt3 install:", "\\ntalos install:")
+      .replace(
+        "; use the desktop app or npm",
+        ". See https://github.com/rjschie/talos/releases for supported platforms.",
+      )
+      .replace(/there is no t3 CLI for Intel Macs[^"\n]*/, "Talos requires Apple silicon on macOS.")
+      .replace(/^(  printf .*█.*\n)+/m, "  printf '  Talos CLI installer\\n' >&2\n");
   if (file.endsWith("install.ps1"))
     text = text
+      .replace("~\\.t3)", "~\\.talos)")
+      .replace("where t3.exe is linked", "where talos.cmd is created")
+      .replace(
+        /  # Block characters[^]*?\n\}(?=\nStep "Finding your release)/,
+        '  [Console]::Error.WriteLine("  ${bold}Talos CLI installer$reset")\n}',
+      )
       .replaceAll("Get-Command t3 ", "Get-Command talos ")
       .replaceAll("${bold}t3$", "${bold}talos$");
   if (/binCli\.|\/bin\.ts$/.test(file)) text = text.replaceAll('"t3"', '"talos"');
@@ -402,6 +429,9 @@ function apply(dir, files) {
   expect("packages/shared/src/cliRelease.ts", product.repository);
   expect("apps/web/src/components/T3Wordmark.tsx", 'viewBox="20 20 88 88"');
   expect("apps/mobile/src/components/T3Wordmark.tsx", 'accessibilityLabel="Talos"');
+  for (const file of ["scripts/install.sh", "scripts/install.ps1"]) {
+    assert.doesNotMatch(read(file), /npm install -g t3@|█|########## ########|~\\\.t3\)/);
+  }
   expect("scripts/install.ps1", 'Join-Path $binDir "talos.cmd"');
   expect("scripts/install.ps1", 'Join-Path $staging "t3.exe"');
   expect("scripts/install.sh", "${bin_dir}/talos");

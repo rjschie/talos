@@ -14,8 +14,10 @@ current
 cd release-assets
 view() { gh release view "$tag" -R "$repo" --json isDraft,isPrerelease; }
 if ! release=$(view); then
+  notes="$root/talos/release-notes/$tag.md"
+  [[ -s "$notes" ]] || notes=BUILD.txt
   gh release create "$tag" -R "$repo" --verify-tag --target "$COMMIT" --draft --prerelease \
-    --title "Talos $VERSION" --notes-file BUILD.txt
+    --title "Talos $VERSION" --notes-file "$notes"
   release=$(view)
 fi
 
