@@ -7,6 +7,7 @@ import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Sqlite from "@t3tools/shared/nodeSqliteClient";
 import { runMigrations } from "../src/persistence/Migrations.ts";
+import { replaceHistory } from "../../../talos/desktop-import.cjs";
 import { importHistory } from "../../../talos/import.cjs";
 
 it.effect("import a WAL snapshot once, without carrying over access or scheduled work", () =>
@@ -63,7 +64,30 @@ it.effect("import a WAL snapshot once, without carrying over access or scheduled
     NodeFS.unlinkSync(file);
     NodeFS.writeFileSync(file, "bad");
     NodeAssert.throws(() => importHistory(source, home), /Incomplete attachment/);
+    const desktop = NodePath.join(root, "desktop");
+    const profile = NodePath.join(desktop, "userdata");
+    const read = (...parts) => NodeFS.readFileSync(NodePath.join(...parts), "utf8");
+    NodeFS.mkdirSync(NodePath.join(profile, "secrets"), { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(profile, "environment-id"), "old host");
+    NodeFS.writeFileSync(NodePath.join(profile, "secrets", "talos-push.bin"), "host key");
+    NodeAssert.throws(() => replaceHistory(source, profile), /Incomplete attachment/);
+    NodeAssert.deepEqual(NodeFS.readdirSync(desktop), ["userdata"]);
+    NodeAssert.equal(read(profile, "environment-id"), "old host");
     NodeFS.writeFileSync(file, "data");
+    const lock = new NodeSqlite.DatabaseSync(NodePath.join(source, "server-owner.sqlite"));
+    try {
+      lock.exec("BEGIN EXCLUSIVE");
+      NodeAssert.throws(() => replaceHistory(source, profile), /background server/);
+    } finally {
+      lock.close();
+    }
+    const { backup, count } = replaceHistory(source, profile);
+    NodeAssert.equal(count, 1);
+    NodeAssert.equal(read(backup, "userdata", "environment-id"), "old host");
+    NodeAssert.equal(NodeFS.existsSync(NodePath.join(profile, "environment-id")), false);
+    NodeAssert.equal(read(profile, "secrets", "talos-push.bin"), "host key");
+    NodeAssert.equal(read(profile, "attachments", "file1.pdf"), "data");
+    NodeAssert.throws(() => replaceHistory(source, profile), /already contains/);
     NodeFS.mkdirSync(home);
     NodeAssert.equal(importHistory(source, home), 1);
     NodeAssert.throws(() => importHistory(source, home), /empty Talos home/);
