@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-[[ ${CI_WORKFLOW:-} == TalosMacPrototype && ${CI_XCODEBUILD_ACTION:-} == archive ]] || exit 0
+[[ ${CI_WORKFLOW:-} == TalosMacPrototype && ${CI_XCODEBUILD_ACTION:-} =~ ^(build|archive)$ ]] || exit 0
 [[ ${CI_XCODEBUILD_EXIT_CODE:?} == 0 && $(uname -m) == arm64 ]]
 [[ ${CI_BRANCH:-} == talos/xcloud-prototype && -z ${CI_PULL_REQUEST_NUMBER:-} ]]
 cd "${CI_PRIMARY_REPOSITORY_PATH:?}"

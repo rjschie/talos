@@ -4,7 +4,7 @@ This branch tests whether Xcode Cloud can package our Apple Silicon Electron app
 
 ## Hosted trial
 
-1. Connect the fork to Xcode Cloud. Select TalosMac.xcodeproj and the shared TalosMac scheme. Use an Apple Silicon environment with Xcode 27 and one macOS Archive action. Name the workflow `TalosMacPrototype`. Run manually on the trusted `talos/xcloud-prototype` branch only. Disable pull request triggers before adding secrets.
+1. Connect the fork to Xcode Cloud. Select TalosMac.xcodeproj and the shared TalosMac scheme. Use an Apple Silicon environment with Xcode 27 and one macOS Build action. Name the workflow `TalosMacPrototype`. Run manually on the trusted `talos/xcloud-prototype` branch only. Disable pull request triggers before adding secrets.
 2. Set secret variables `TALOS_P12_BASE64` and `TALOS_P12_PASSWORD` for the Developer ID Application certificate and private key. The first run signs version 0.0.0 and prints six hashes. No upload. This checks tool installation, keychain access and packaging on Apple's machine.
 3. To test notarization, add `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` and secret `TALOS_NOTARY_BASE64` containing the App Store Connect P8. The hook also checks Gatekeeper and opens the installed app. Verify that Xcode Cloud allows mounting and launching the DMG before relying on this step.
 4. For an upload trial, create an empty GitHub draft named and tagged `xcloud-prototype-<full commit SHA>` with the exact SHA as its target. Use a repository-scoped token with Contents write access in the secret `TALOS_DRAFT_TOKEN`. The hook requires notarization, uploads the six files and compares GitHub's SHA-256 digests. It never publishes. Discard the draft after inspection. A partial upload requires a fresh empty draft.
