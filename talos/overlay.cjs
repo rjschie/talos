@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 
 const [upstreamTag] = fs.readFileSync(path.join(__dirname, "upstream"), "utf8").split(" ");
 assert.match(upstreamTag, /^v\d+\.\d+\.\d+$/);
+const devBuild = fs.existsSync(path.join(__dirname, "../.talos-dev"));
 const upstreamLabel = "T3 Code " + upstreamTag;
 
 const product = {
@@ -484,6 +485,23 @@ Step "Setting up the`,
   if (file === "scripts/build-desktop-artifact.ts")
     text = text.replace('"scripts/sign-macos.ts"', '"talos/sign-macos.mjs"');
   if (file === "apps/mobile/app.config.ts") text = mobileConfig(text);
+  if (devBuild && file === "apps/desktop/src/window/DesktopWindow.ts") {
+    text = text.replace(
+      '    if (environment.isDevelopment) {\n      window.webContents.openDevTools({ mode: "detach" });\n    }\n',
+      "",
+    );
+    assert.ok(!text.includes("window.webContents.openDevTools("), file);
+  }
+  if (devBuild && file === "packages/shared/src/HostProcess.ts") {
+    // Resolving the Mac's own Bonjour name prompts for LAN access during SSH discovery.
+    const hostname = "const hostname = NodeOS.hostname();";
+    assert.ok(text.includes(hostname), file);
+    text = text.replace(
+      hostname,
+      hostname +
+        '\n      if (hostname.toLowerCase().endsWith(".local")) return new Set(interfaces);',
+    );
+  }
   if (file === "apps/web/src/components/sidebar/SidebarChrome.tsx")
     text = text
       .replace('<T3Wordmark aria-label="T3"', "<T3Wordmark aria-hidden")
