@@ -50,11 +50,40 @@ async function apple(path, data) {
   if (response.status !== 204) return (await response.json()).data;
 }
 
+const [mode, number, version] = process.argv.slice(2);
+if (mode === "profiles") {
+  const directory = NodeOS.homedir() + "/Library/Developer/Xcode/UserData/Provisioning Profiles";
+  NodeFS.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const mapping = {};
+  for (const bundle of [
+    "com.rjschie.talos",
+    "com.rjschie.talos.sharing",
+    "com.rjschie.talos.widgets",
+  ]) {
+    const name = "Talos Cloud " + bundle;
+    const profiles = await apple("profiles?filter[name]=" + encodeURIComponent(name));
+    const match = profiles.find(
+      ({ attributes: a }) =>
+        a.name === name && a.profileType === "IOS_APP_STORE" && a.profileState === "ACTIVE",
+    );
+    NodeAssert.ok(match, "Missing active profile " + name);
+    const { attributes } = await apple("profiles/" + match.id);
+    NodeAssert.match(attributes.uuid, /^[0-9a-f-]{36}$/i);
+    NodeFS.writeFileSync(
+      directory + "/" + attributes.uuid + ".mobileprovision",
+      Buffer.from(attributes.profileContent, "base64"),
+      { mode: 0o600 },
+    );
+    mapping[bundle] = attributes.uuid;
+  }
+  console.log(JSON.stringify(mapping));
+  process.exit(0);
+}
+
 const [app] = await apple("apps?filter[bundleId]=com.rjschie.talos");
 const groups = await apple("betaGroups?filter[app]=" + app.id);
 const group = groups.find(({ attributes: a }) => a.isInternalGroup && a.name === "Talos Internal");
 NodeAssert.ok(group, "Missing Talos Internal group");
-const [mode, number, version] = process.argv.slice(2);
 const builds = await apple("builds?filter[app]=" + app.id + "&sort=-uploadedDate&limit=200");
 if (mode === "highest") {
   console.log(Math.max(0, ...builds.map((b) => Number(b.attributes.version))));

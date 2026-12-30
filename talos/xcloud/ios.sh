@@ -6,9 +6,12 @@ mode=${BASH_REMATCH[1]}
 [[ "$(git rev-parse HEAD)" == "$CI_COMMIT" && -z ${CI_PULL_REQUEST_NUMBER:-} ]]
 token=${GITHUB_RELEASE_TOKEN:-${TALOS_DRAFT_TOKEN:?}}
 key=${TALOS_NOTARY_BASE64:?}
+identity=${TALOS_IOS_P12_BASE64:?}
+identity_password=${TALOS_IOS_P12_PASSWORD:?}
+unset TALOS_IOS_P12_BASE64 TALOS_IOS_P12_PASSWORD
 unset TALOS_P12_BASE64 TALOS_P12_PASSWORD GITHUB_RELEASE_TOKEN TALOS_DRAFT_TOKEN TALOS_NOTARY_BASE64
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap 'security delete-keychain "$work/ios.keychain-db" 2>/dev/null || true; rm -rf "$work"' EXIT
 export GH_REPO=rjschie/talos
 export PATH="$work/node/bin:/opt/homebrew/bin:$PATH"
 brew install jq gh cocoapods
@@ -39,6 +42,9 @@ apple() { node talos/ota/testflight.mjs "$@"; }
 highest=$(apple highest)
 [[ "$highest" =~ ^[0-9]+$ ]]
 build=$((highest+1))
+source talos/xcloud/ios-signing.sh
+install_ios_identity
+unset identity identity_password
 bash talos/testflight.sh "$version" "$build"
 out="$HOME/Library/Application Support/TalosBuilder/ios/build$build"
 runtime=$(jq -er .hash "$out/runtime.json")

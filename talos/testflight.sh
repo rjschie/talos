@@ -83,15 +83,18 @@ plutil -replace UILaunchStoryboardName -string TalosLaunch ios/Talos/Info.plist
 for plist in ios/{Talos,ExpoWidgetsTarget,expo-sharing-extension}/Info.plist; do
   plutil -replace CFBundleVersion -string "$build" "$plist"
 done
-auth=()
+archive_flags=(-allowProvisioningUpdates)
 if [[ -n ${TALOS_ASC_KEY_PATH:-} ]]; then
-  auth=(-authenticationKeyPath "$TALOS_ASC_KEY_PATH" -authenticationKeyID "${APPLE_API_KEY_ID:?}" -authenticationKeyIssuerID "${APPLE_API_ISSUER:?}")
+  archive_flags=(CODE_SIGNING_ALLOWED=NO)
 fi
-xcodebuild ${auth[@]+"${auth[@]}"} -workspace ios/Talos.xcworkspace -scheme Talos -configuration Release \
+xcodebuild -workspace ios/Talos.xcworkspace -scheme Talos -configuration Release \
   -destination 'generic/platform=iOS' -derivedDataPath "$out/derived" \
-  -archivePath "$out/Talos.xcarchive" -allowProvisioningUpdates \
+  -archivePath "$out/Talos.xcarchive" "${archive_flags[@]}" \
   EXPO_UPDATES_FINGERPRINT_OVERRIDE="$runtime" CODE_SIGN_STYLE=Automatic \
   CURRENT_PROJECT_VERSION="$build" MARKETING_VERSION="$T3CODE_MOBILE_VERSION" archive
+if [[ -n ${TALOS_ASC_KEY_PATH:-} ]]; then
+  bash ../../talos/xcloud/archive-entitlements.sh "$out"
+fi
 bash ../../talos/export-ios.sh "$out" "$T3CODE_MOBILE_VERSION" "$build"
 
 cd "$store"

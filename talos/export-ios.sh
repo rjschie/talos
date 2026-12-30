@@ -19,12 +19,16 @@ if [[ $# == 3 ]]; then
   plutil -insert teamID -string "$TALOS_APPLE_TEAM_ID" "$options"
   plutil -insert manageAppVersionAndBuildNumber -bool false "$options"
   plutil -insert testFlightInternalTestingOnly -bool true "$options"
-  auth=()
+  auth=(-allowProvisioningUpdates)
   if [[ -n ${TALOS_ASC_KEY_PATH:-} ]]; then
-    auth=(-authenticationKeyPath "$TALOS_ASC_KEY_PATH" -authenticationKeyID "${APPLE_API_KEY_ID:?}" -authenticationKeyIssuerID "${APPLE_API_ISSUER:?}")
+    auth=()
+    profiles=$(node "$(dirname "$0")/ota/testflight.mjs" profiles)
+    plutil -replace signingStyle -string manual "$options"
+    plutil -insert signingCertificate -string "Apple Distribution" "$options"
+    plutil -insert provisioningProfiles -json "$profiles" "$options"
   fi
-  xcodebuild ${auth[@]+"${auth[@]}"} -exportArchive -archivePath "$out/Talos.xcarchive" -exportPath "$out/export" \
-    -exportOptionsPlist "$options" -allowProvisioningUpdates
+  xcodebuild -exportArchive -archivePath "$out/Talos.xcarchive" -exportPath "$out/export" \
+    -exportOptionsPlist "$options" ${auth[@]+"${auth[@]}"}
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
