@@ -58,11 +58,9 @@ Push feature work on branches. Pushes to main run validation only. Scheduled and
 
 To release a batch of your own changes, push a new, higher `vX.Y.Z` tag on the chosen first-parent commit of main. Both annotated and lightweight tags work. The tag authorizes publication. Preview and nightly tags are ignored.
 
-The Mac login agent checks the fork at login and every 15 minutes while the Mac is awake. The agent can publish a manual Talos tag while upstream sync is off. If the agent is disabled, the tag waits until the agent runs. If several tags arrive while offline, only the highest stable version ships. It dispatches **Package Talos** for Windows and Linux at the same commit and builds the Apple Silicon server and desktop locally. It retries failures and stops a superseded build before promotion. Windows packages are unsigned. The publisher generates download links and records the Talos commit and upstream pin in the release notes. Add optional changes in `talos/release-notes/vX.Y.Z.md` before tagging. Published server archives use `talos-` starting with v0.2.1. The build and embedded WSL runtime keep the original internal filenames. No job deploys to a running VPS.
+GitHub Actions validates the tag, builds the shared bundle and starts Xcode Cloud through a temporary branch. Apple signs and notarizes the Apple Silicon packages. GitHub verifies the Mac checksums, tests Windows and Linux, then publishes 16 files and SHA256SUMS. Windows packages are unsigned. Add changes in `talos/release-notes/vX.Y.Z.md` before tagging. The release does not deploy to a running VPS.
 
-The Mac publisher opens a [GitHub release](https://github.com/rjschie/talos/releases) draft. It signs and notarizes the Apple silicon build and uploads the Mac files. GitHub Actions attaches the Windows and Linux packages to the same draft. The publisher creates `SHA256SUMS` from GitHub's asset digests and publishes the draft as latest. No release binaries pass back through the Mac. The temporary Mac build directory is removed on exit.
-
-[Restore the Mac builder](builder.md) covers setup, signing keys, preflight checks, and recovery after replacing a Mac.
+Keep the local Mac publisher disabled. See [cloud releases](xcloud-prototype/README.md) for retries and [Mac recovery](builder.md) for the fallback.
 
 ## Build an internal TestFlight candidate
 

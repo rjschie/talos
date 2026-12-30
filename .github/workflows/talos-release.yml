@@ -1,19 +1,17 @@
 name: Package Talos
 on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   workflow_dispatch:
     inputs:
-      package_run:
-        description: Attach a successful packaging run to the matching draft without rebuilding
-        required: false
-        type: string
-      commit:
-        description: Full SHA on main
-        required: true
-        type: string
       version:
-        description: Talos version without v
-        required: true
+        description: Stable version without v, or 0.0.0 on the prototype branch
         type: string
+        required: true
+      commit:
+        description: Full release commit
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -27,40 +25,73 @@ defaults:
 
 jobs:
   plan:
-    if: inputs.package_run == '' && github.repository == 'rjschie/talos' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/talos/xcloud-prototype')
+    if: github.repository == 'rjschie/talos' && !github.event.deleted
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.plan.outputs.version }}
       sha: ${{ steps.plan.outputs.sha }}
+      bridge: ${{ steps.plan.outputs.bridge }}
     steps:
-      # Prototype pushes already replay all five upgrades in talos-sync.
-      - if: github.ref == 'refs/heads/main'
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          # Replay needs historical blobs across all five releases.
           fetch-depth: 0
           persist-credentials: false
       - id: plan
         env:
-          COMMIT: ${{ inputs.commit }}
+          COMMIT: ${{ inputs.commit || github.sha }}
           VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF_NAME" == talos/xcloud-prototype ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/talos/xcloud-prototype ]]; then
             [[ "$COMMIT" == "$GITHUB_SHA" && "$VERSION" == 0.0.0 ]]
           else
-            bash talos/check-release.sh "$GITHUB_SHA"
+            if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+              VERSION=${GITHUB_REF_NAME#v}
+              [[ "$GITHUB_REF" == "refs/tags/v$VERSION" ]]
+            else
+              [[ "$GITHUB_REF" == refs/heads/main ]]
+            fi
+            export VERSION COMMIT
+            bash talos/check-release.sh origin/main
+            if [[ "$(gh api repos/rjschie/talos/releases/latest --jq .tag_name)" == "v$VERSION" ]]; then
+              echo "Already published v$VERSION" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            [[ "$COMMIT" == "$GITHUB_SHA" ]]
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "sha=$COMMIT" >> "$GITHUB_OUTPUT"
-          if [[ "$GITHUB_REF_NAME" != main ]]; then exit 0; fi
-          git checkout --detach "$COMMIT"
+          echo "bridge=talos-cloud-mac-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-v$VERSION" >> "$GITHUB_OUTPUT"
+
+  validate:
+    needs: plan
+    if: needs.plan.outputs.sha != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
           node talos/replay.cjs
           node --test .github/scripts/workflow-credentials.test.cjs
-          echo "Talos $VERSION from $COMMIT, upstream $(cat talos/upstream)" >> "$GITHUB_STEP_SUMMARY"
+
+  start-mac:
+    needs: plan
+    if: needs.plan.outputs.sha != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRIDGE: ${{ needs.plan.outputs.bridge }}
+    steps:
+      - run: gh api -X POST repos/rjschie/talos/git/refs -f ref="refs/heads/$BRIDGE" -f sha="$GITHUB_SHA"
 
   bundle:
     needs: plan
+    if: needs.plan.outputs.sha != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
@@ -99,8 +130,7 @@ jobs:
   # The Xcode token has Contents access only. Mirror the immutable artifact
   # into the disposable draft without giving the build job write access.
   xcloud:
-    if: github.ref == 'refs/heads/talos/xcloud-prototype'
-    needs: bundle
+    needs: [plan, bundle, start-mac]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -108,12 +138,13 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: rjschie/talos
+      BRIDGE: ${{ needs.plan.outputs.bridge }}
       ARTIFACT: ${{ needs.bundle.outputs.artifact }}
     steps:
-      - name: Stage bundle for the Mac prototype
+      - name: Stage bundle for Xcode Cloud
         run: |
           set -euo pipefail
-          tag=xcloud-prototype-$GITHUB_SHA
+          tag=$BRIDGE
           file=js-$ARTIFACT.zip
           gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT/zip" > "$file"
           gh release create "$tag" --draft --prerelease --latest=false --target "$GITHUB_SHA" \
@@ -205,6 +236,7 @@ jobs:
 
   monitor:
     needs: plan
+    if: needs.plan.outputs.sha != ''
     strategy:
       matrix:
         include:
@@ -335,41 +367,21 @@ jobs:
       - run: bash talos/smoke-desktop.sh
 
   attach:
-    needs: [plan, servers, verify-windows]
-    if: >-
-      always() && !cancelled() && github.repository == 'rjschie/talos' && github.ref == 'refs/heads/main' &&
-      (inputs.package_run != '' || (needs.plan.result == 'success' && needs.servers.result == 'success' && needs.verify-windows.result == 'success'))
+    needs: [plan, validate, xcloud, servers, verify-windows]
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       actions: read
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: rjschie/talos
-      RUN: ${{ inputs.package_run }}
-      COMMIT: ${{ inputs.commit }}
-      VERSION: ${{ inputs.version }}
+      BRIDGE: ${{ needs.plan.outputs.bridge }}
+      COMMIT: ${{ needs.plan.outputs.sha }}
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
-      - name: Attach tested packages to draft
-        run: |
-          set -euo pipefail
-          [[ "$COMMIT" =~ ^[a-f0-9]{40}$ && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          if [[ -n "$RUN" ]]; then
-            [[ "$RUN" =~ ^[0-9]+$ ]]
-            gh api "repos/$GH_REPO/actions/runs/$RUN" | jq -e --arg sha "$COMMIT" '
-              .path == ".github/workflows/talos-release.yml" and .event == "workflow_dispatch" and
-              .head_branch == "main" and .head_sha == $sha and .conclusion == "success"'
-          else
-            RUN=$GITHUB_RUN_ID
-          fi
-          tag="v$VERSION"
-          [[ "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" == "$COMMIT" ]]
-          gh run download "$RUN" --dir incoming --pattern 'desktop-*' --pattern 'server-*'
-          for archive in incoming/server-*/t3-"$VERSION"-*; do
-            name=${archive##*/}
-            mv "$archive" "${archive%/*}/talos-${name#t3-}"
-          done
-          files=(incoming/desktop-{win,linux}/* incoming/server-{linux-arm64,linux-x64,win32-x64}/*)
-          [[ ${#files[@]} == 11 ]]
-          [[ "$(gh release view "$tag" --json isDraft --jq .isDraft)" == true ]]
-          gh release upload "$tag" --clobber "${files[@]}"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash talos/xcloud-prototype/finish.sh

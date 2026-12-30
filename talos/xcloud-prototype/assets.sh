@@ -11,8 +11,8 @@ shasum -a 256 "${files[@]}"
 
 repo=rjschie/talos
 commit=$(git rev-parse HEAD)
-tag=xcloud-prototype-$commit
-[[ "$commit" == "${CI_COMMIT:?}" && "$VERSION" == 0.0.0 ]]
+tag=${CI_BRANCH:?}
+[[ "$commit" == "${CI_COMMIT:?}" ]]
 draft=$(gh release view "$tag" -R "$repo" --json isDraft,tagName,targetCommitish,assets)
 bundle=$(cat "${RUNNER_TEMP:?}/bundle-name")
 jq -e --arg tag "$tag" --arg sha "$commit" --arg bundle "$bundle" '
@@ -26,3 +26,6 @@ for file in "${files[@]}"; do
     .isDraft and any(.assets[]; .name == $name and .digest == $digest)
   ' <<<"$assets" >/dev/null
 done
+(cd release && shasum -a 256 Talos-"$VERSION"-arm64.{dmg,zip}{,.blockmap} latest-mac.yml
+ cd ../release-cli && shasum -a 256 t3-"$VERSION"-darwin-arm64.tar.gz) > mac.sha256
+gh release upload "$tag" -R "$repo" mac.sha256

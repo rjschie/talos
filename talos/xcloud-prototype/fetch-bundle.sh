@@ -1,9 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 repo=rjschie/talos
-tag=xcloud-prototype-${CI_COMMIT:?}
+tag=${CI_BRANCH:?}
 # Linux may still be uploading while this runner installs dependencies.
-for ((i=0; i<24; i++)); do
+for ((i=0; i<120; i++)); do
   if draft=$(gh release view "$tag" -R "$repo" --json isDraft,targetCommitish,assets 2>/dev/null) &&
     jq -e 'any(.assets[]; .state == "uploaded")' <<<"$draft" >/dev/null; then
     break
@@ -20,9 +20,12 @@ id=${asset#js-}
 api=https://api.github.com/repos/$repo/actions
 artifact=$(curl -fsSL --retry 3 "$api/artifacts/${id%.zip}")
 run=$(jq -er 'select(.name == "js-bundle" and (.expired | not)) | .workflow_run.id' <<<"$artifact")
-curl -fsSL --retry 3 "$api/runs/$run" | jq -e --arg sha "$CI_COMMIT" '
-  .event == "workflow_dispatch" and .path == ".github/workflows/talos-release.yml" and
-  .head_repository.full_name == "rjschie/talos" and .head_branch == "talos/xcloud-prototype" and .head_sha == $sha
+curl -fsSL --retry 3 "$api/runs/$run" | jq -e --arg sha "$CI_COMMIT" --arg version "$VERSION" --arg bridge "$tag" '
+  ("talos-cloud-mac-" + (.id|tostring) + "-" + (.run_attempt|tostring) + "-v" + $version) == $bridge and
+  (.event == "workflow_dispatch" or .event == "push") and .path == ".github/workflows/talos-release.yml" and
+  .head_repository.full_name == "rjschie/talos" and .head_sha == $sha and
+  (if $version == "0.0.0" then .head_branch == "talos/xcloud-prototype"
+   else .head_branch == ("v" + $version) or .head_branch == "main" end)
 ' >/dev/null
 digest=$(jq -er '.digest | capture("^sha256:(?<hash>[0-9a-f]{64})$").hash' <<<"$artifact")
 cd "${RUNNER_TEMP:?}"

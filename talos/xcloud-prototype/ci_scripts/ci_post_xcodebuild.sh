@@ -3,7 +3,9 @@ set -euo pipefail
 umask 077
 [[ ${CI_WORKFLOW:-} == TalosMacPrototype && ${CI_XCODEBUILD_ACTION:-} =~ ^(build|archive)$ ]] || exit 0
 [[ ${CI_XCODEBUILD_EXIT_CODE:?} == 0 && $(uname -m) == arm64 ]]
-[[ ${CI_BRANCH:-} == talos/xcloud-prototype && -z ${CI_PULL_REQUEST_NUMBER:-} ]]
+[[ -z ${CI_PULL_REQUEST_NUMBER:-} ]]
+[[ ${CI_BRANCH:-} =~ ^talos-cloud-mac-[0-9]+-[0-9]+-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]
+export VERSION=${BASH_REMATCH[1]}
 cd "${CI_PRIMARY_REPOSITORY_PATH:?}"
 [[ $(git rev-parse HEAD) == "${CI_COMMIT:?}" ]]
 
@@ -12,9 +14,7 @@ password=${TALOS_P12_PASSWORD:?}
 token=${GITHUB_RELEASE_TOKEN:-${TALOS_DRAFT_TOKEN:-}}
 key=${TALOS_NOTARY_BASE64:-}
 unset TALOS_P12_BASE64 TALOS_P12_PASSWORD GITHUB_RELEASE_TOKEN TALOS_DRAFT_TOKEN TALOS_NOTARY_BASE64
-if [[ -n $token ]]; then
-  : "${key:?Upload requires notarization}"
-fi
+: "${token:?Missing GITHUB_RELEASE_TOKEN}" "${key:?Upload requires notarization}"
 
 work=$(mktemp -d)
 chain="$work/signing.keychain-db"
@@ -28,7 +28,7 @@ cd "$work/src"
 git sparse-checkout set --no-cone '/*' '!/.repos/'
 git checkout -q --detach "$CI_COMMIT"
 git remote remove origin
-export RUNNER_TEMP="$work" VERSION=0.0.0 RUSTUP_TOOLCHAIN=1.95.0
+export RUNNER_TEMP="$work" RUSTUP_TOOLCHAIN=1.95.0
 export PATH="$work/node/bin:$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
 brew install rustup jq gh
 export PATH="$(brew --prefix rustup)/bin:$PATH"
@@ -41,13 +41,9 @@ tar -xzf "$work/$archive" -C "$work/node" --strip-components=1
 npm install --prefix "$work/node" -g "$(node -p 'require("./package.json").packageManager')"
 
 source talos/package-mac.sh
-if [[ -n $token ]]; then
-  GH_TOKEN="$token" bash talos/xcloud-prototype/fetch-bundle.sh &
-  bundle_pid=$!
-  prepare_mac --shared
-else
-  prepare_mac
-fi
+GH_TOKEN="$token" bash talos/xcloud-prototype/fetch-bundle.sh &
+bundle_pid=$!
+prepare_mac --shared
 pass=$(openssl rand -hex 24)
 security create-keychain -p "$pass" "$chain"
 security set-keychain-settings -lut 3600 "$chain"
@@ -64,18 +60,10 @@ security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$
 security list-keychains -d user -s "$chain"
 unset cert password pass
 
-if [[ -n $key ]]; then
-  : "${APPLE_API_KEY_ID:?}" "${APPLE_API_ISSUER:?}"
-  export APPLE_API_KEY="$work/AuthKey_$APPLE_API_KEY_ID.p8"
-  printf %s "$key" | base64 -D > "$APPLE_API_KEY"
-  unset key
-fi
+: "${APPLE_API_KEY_ID:?}" "${APPLE_API_ISSUER:?}"
+export APPLE_API_KEY="$work/AuthKey_$APPLE_API_KEY_ID.p8"
+printf %s "$key" | base64 -D > "$APPLE_API_KEY"
+unset key
 package_mac
-if [[ -n ${APPLE_API_KEY:-} ]]; then
-  notarize_mac
-fi
-if [[ -n $token ]]; then
-  GH_TOKEN="$token" bash talos/xcloud-prototype/assets.sh --upload
-else
-  bash talos/xcloud-prototype/assets.sh
-fi
+notarize_mac
+GH_TOKEN="$token" bash talos/xcloud-prototype/assets.sh --upload

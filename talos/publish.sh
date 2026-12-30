@@ -3,7 +3,7 @@ set -euo pipefail
 : "${VERSION:?}" "${COMMIT:?}"
 repo=rjschie/talos
 tag="v$VERSION"
-[[ "$GITHUB_REPOSITORY" == "$repo" && "$GITHUB_REF" == refs/heads/main ]] || { echo "Expected the Talos main branch" >&2; exit 1; }
+[[ "$GITHUB_REPOSITORY" == "$repo" && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == "refs/tags/$tag" ) ]] || { echo "Expected Talos main or the matching release tag" >&2; exit 1; }
 root=$PWD
 current() {
   git -C "$root" fetch --no-tags "https://github.com/$repo.git" refs/heads/main
