@@ -4,9 +4,11 @@ On macOS, install mise and pnpm. Run `mise install "node@$(plutil -extract engin
 
 Choose **Run Talos** in the project scripts menu or run `bash talos/run-mac.sh`. It builds the current commit in `~/Library/Caches/TalosDesktop/<commit>` and reuses that build on later launches. Uncommitted edits stay out of the build. Quit Talos before deleting old build directories. Your profile lives separately in `~/.talos` by default.
 
-For local development on macOS, choose **Run Talos Dev** or run `bash talos/run-dev.sh`. Keep editing the original worktree. The launcher snapshots tracked and nonignored files except `.repos` into `~/Library/Caches/TalosDev/<worktree-id>/source` and applies the overlay there. Each worktree gets its own profile under `~/Library/Application Support/TalosDev/<worktree-id>`. The dev runner prints its ports. No production history or pairings are copied.
+For local development on macOS, choose **Run Talos Dev** or run `bash talos/run-dev.sh`. Keep editing the original worktree. The launcher snapshots tracked and nonignored files except `.repos` and `.talos` into `.talos/dev/build/` and applies the overlay there. Each worktree gets its own profile under `.talos/dev/profile/`. Removing the worktree deletes both directories, including its Dev threads and sample projects. The dev runner prints its ports. No production history or pairings are copied.
 
-The launcher watches `src` in web, desktop, server and shared packages. The web renderer supports hot reload. Restart the script after changing dependencies, build configuration, translations or files under `talos/`. Stop it before switching branches or removing a worktree. Changes inside the cache are discarded on launch.
+New Dev profiles start with Atlas, Orchard and Lantern under the profile's `dev/` folder. They have two ready threads, 15 settled and five archived. The launcher imports sample conversations offline, with 2 to 12 turns per thread. It skips existing databases, so edits and deletions survive restarts.
+
+The launcher watches `src` in web, desktop, server and shared packages. The web renderer supports hot reload. Restart the script after changing dependencies, build configuration, translations or files under `talos/`. Stop it before switching branches or removing a worktree. Changes inside the build directory are discarded on launch.
 
 The tracked app sources follow upstream. Running them directly starts T3 Code. Build Talos from a clean local copy of a committed revision. From the repository root, run
 

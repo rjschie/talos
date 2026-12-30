@@ -1,0 +1,727 @@
+#!/usr/bin/env node
+// The launcher copies this into apps/server/scripts in the disposable build.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  CommandId,
+  EnvironmentId,
+  EventId,
+  ProjectId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_MODEL } from "@t3tools/contracts/model";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as Command from "effect/cli/Command";
+import * as Config from "effect/Config";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Result from "effect/Result";
+import { EventSinkV2 } from "../src/orchestration-v2/EventSink.ts";
+import { planProjectCommand } from "../src/orchestration-v2/ProjectCommands.ts";
+import { layerFromAdapters } from "../src/orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ThreadImport from "../src/orchestration-v2/ThreadImportService.ts";
+import { ThreadManagementService } from "../src/orchestration-v2/ThreadManagementService.ts";
+import * as Sqlite from "../src/persistence/Sqlite.ts";
+import { layerWithRegistry } from "../testkit/ProviderReplayHarness.ts";
+
+type Turn = readonly [question: string, answer: string];
+type Conversation = readonly [
+  state: "archive" | "settle" | "ready",
+  title: string,
+  turns: readonly [Turn, Turn, ...Turn[]],
+];
+const projects: Record<string, readonly Conversation[]> = {
+  Orchard: [
+    [
+      "archive",
+      "Label the harvest calendar",
+      [
+        [
+          "How should we label upcoming harvests?",
+          "Use the crop name and estimated picking week. Mark uncertain dates as estimates.",
+        ],
+        ["Can you give me a short label?", "Tomatoes · Week of 12 July"],
+        [
+          "What if the date is uncertain?",
+          'Use "Tomatoes · Estimated mid-July" until the grower confirms the week.',
+        ],
+      ],
+    ],
+    [
+      "archive",
+      "Retire the CSV template",
+      [
+        [
+          "What replaces the old import template?",
+          "Export the current column names with one example row.",
+        ],
+        [
+          "Can old spreadsheets still be imported?",
+          "Yes. Map the old column names before validating each row.",
+        ],
+      ],
+    ],
+    [
+      "settle",
+      "Handle missing soil readings",
+      [
+        [
+          "How should missing samples appear?",
+          "Leave a gap in the chart. Zero would imply a real measurement.",
+        ],
+        ["How do we explain the gap?", 'Show "No reading" in the tooltip for that time.'],
+        [
+          "What if the probe reports zero?",
+          "Plot it at zero. Only null or missing values create a gap.",
+        ],
+        ["Does the daily average include gaps?", "No. Divide by the number of valid readings."],
+        [
+          "Can we show how much data we have?",
+          'Put a sample count beside the average, such as "19 of 24 readings".',
+        ],
+        ["What about exports?", "Keep the timestamp and leave the reading cell blank."],
+      ],
+    ],
+    [
+      "settle",
+      "Sort plots by planting date",
+      [
+        ["Where should undated plots go?", "Place them last and sort ties by plot name."],
+        [
+          "What happens when sorting newest first?",
+          "Reverse the dates only. Undated plots stay at the bottom.",
+        ],
+        [
+          "And two plots planted on the same day?",
+          "Use a natural sort so Bed 2 comes before Bed 10.",
+        ],
+        [
+          "How do we handle identical names?",
+          "Use the plot ID as the final tie breaker to keep paging stable.",
+        ],
+      ],
+    ],
+    [
+      "settle",
+      "Add frost warning thresholds",
+      [
+        [
+          "When should the dashboard warn growers?",
+          "Flag forecast lows near freezing and let growers choose a threshold per crop.",
+        ],
+        [
+          "Should this be per field too?",
+          "Use a crop default with an optional override for each field.",
+        ],
+        [
+          "Which value wins?",
+          "Take the field override first, then the crop default, then the farm default.",
+        ],
+        [
+          "Can we show where the number came from?",
+          'Label the value "Inherited from crop" and link to the crop settings.',
+        ],
+        [
+          "How does someone undo an override?",
+          "Add a reset action that shows the inherited value before saving.",
+        ],
+        [
+          "What if the forecast is stale?",
+          "Show when it was updated and flag stale forecasts in the warning panel.",
+        ],
+        [
+          "Can growers switch units?",
+          "Yes. Store one temperature value and convert it for display.",
+        ],
+        [
+          "What would you test first?",
+          "Set an override to zero, change the crop default, then reset the field. Zero should stay in effect until reset.",
+        ],
+      ],
+    ],
+    [
+      "settle",
+      "Update irrigation reminders",
+      [
+        [
+          "What should happen after heavy rain?",
+          "Skip the next reminder and show when the schedule resumes.",
+        ],
+        [
+          "How do we prevent double skips?",
+          "Tie the skip to a scheduled reminder ID so repeated rain reports affect the same reminder.",
+        ],
+        [
+          "What if the grower wants to water anyway?",
+          'Offer "Restore reminder" next to the skipped time.',
+        ],
+      ],
+    ],
+    [
+      "settle",
+      "Summarize weekly yield",
+      [
+        [
+          "Which numbers belong in the weekly summary?",
+          "Show total weight per crop and the change since last week.",
+        ],
+        [
+          "How do we compare a new crop?",
+          'Show "First harvest" instead of a percentage when there is no baseline.',
+        ],
+        [
+          "What if last week was zero?",
+          "Use the absolute change in weight. A percentage would divide by zero.",
+        ],
+        [
+          "Can you give me an example?",
+          'For 8 kg this week and 0 kg last week, show "8 kg, up 8 kg".',
+        ],
+        [
+          "Do we mix pounds and kilograms?",
+          "Convert each harvest to the farm unit before summing. Round only the displayed total.",
+        ],
+      ],
+    ],
+    [
+      "ready",
+      "Plan the greenhouse dashboard",
+      [
+        [
+          "What should go at the top of the greenhouse dashboard?",
+          "Start with temperature and humidity for each zone. Put active alerts above the chart.",
+        ],
+        [
+          "What if I have twelve zones?",
+          "Start with a compact table. Sort zones with active alerts first.",
+        ],
+        [
+          "Which columns would you keep?",
+          "Zone, temperature, humidity and last reading. Put the sensor ID in the detail view.",
+        ],
+        [
+          "How would that fit on a phone?",
+          "Stack the two readings under the zone name and put the timestamp on the right.",
+        ],
+        [
+          "Can we spot a disconnected sensor?",
+          'Replace its stale numbers with "Offline" and keep the last reading time visible.',
+        ],
+        [
+          "How long before it counts as offline?",
+          "Use two missed reporting intervals. A five-minute sensor goes offline after ten minutes.",
+        ],
+        [
+          "What happens on reconnect?",
+          "Clear the offline flag on the first valid sample. Leave a gap in the chart for missed readings.",
+        ],
+        [
+          "Should the rows jump around during refresh?",
+          "Keep their order while someone is interacting. Update the alert count immediately.",
+        ],
+        [
+          "What does a zone open into?",
+          "A day chart with separate temperature and humidity plots sharing a time axis.",
+        ],
+        [
+          "Can we compare yesterday?",
+          "Overlay the previous day as a dashed line and label both dates in the tooltip.",
+        ],
+        [
+          "How should we handle midnight?",
+          "Use the greenhouse time zone for both chart boundaries, even for remote viewers.",
+        ],
+        [
+          "Give me a small first release.",
+          "Ship the zone table, offline state and one-day charts. The comparison overlay can follow once the readings are reliable.",
+        ],
+      ],
+    ],
+  ],
+  Lantern: [
+    [
+      "archive",
+      "Clean up the old badge styles",
+      [
+        [
+          "Which badge styles can we retire?",
+          "Keep solid and outline. The muted variant duplicates outline at small sizes.",
+        ],
+        ["What about existing callers?", "Map muted to outline until the last caller migrates."],
+      ],
+    ],
+    [
+      "archive",
+      "Review first-run copy",
+      [
+        [
+          "How should the welcome screen open?",
+          "Lead with the first action, then offer a link to the guide.",
+        ],
+        ["Draft the opening line.", "Choose a folder to start your first project."],
+        ["Should we mention shortcuts here?", "Save shortcuts for the first empty project view."],
+        [
+          "Where would the guide link go?",
+          'Below the folder picker, with the label "How projects work".',
+        ],
+        ["And for returning users?", "Skip this screen when a recent project is available."],
+      ],
+    ],
+    [
+      "settle",
+      "Improve keyboard navigation",
+      [
+        [
+          "Where should focus go after closing the dialog?",
+          "Return focus to the button that opened it.",
+        ],
+        [
+          "What if the opener was deleted?",
+          "Focus the next row in the list, or the list heading if it is empty.",
+        ],
+        [
+          "How do nested dialogs work?",
+          "Each dialog remembers its own opener. Closing the top one restores focus inside its parent.",
+        ],
+        ["Should Escape close both?", "Only the topmost dialog should handle Escape."],
+        [
+          "What about a menu inside it?",
+          "Let the menu consume the first Escape and return focus to its trigger.",
+        ],
+        [
+          "Can we test without a mouse?",
+          "Tab to the trigger, press Enter, open the menu and press Escape twice. Check focus after each step.",
+        ],
+        [
+          "How do we check scrolling?",
+          "Start near the end of a long list. The original row should remain in view when focus returns.",
+        ],
+      ],
+    ],
+    [
+      "settle",
+      "Reduce notification noise",
+      [
+        [
+          "How can we avoid repeated alerts?",
+          "Group updates for the same incident until its status changes.",
+        ],
+        [
+          "What identifies an incident?",
+          "Use the incident ID plus the workspace ID to avoid collisions.",
+        ],
+        [
+          "Should severity changes break the group?",
+          "Send a fresh alert on escalation. Keep minor updates in the existing group.",
+        ],
+        [
+          "What about recovery?",
+          "Send one recovery note only if the user received an opening alert.",
+        ],
+        ["And a quick reopen?", "Reuse the incident history but start a new notification cycle."],
+        [
+          "Can I mute just one incident?",
+          "Yes. Store the mute against that incident and expire it on resolution.",
+        ],
+        [
+          "Should it sync across devices?",
+          "Sync the mute setting so it applies to the same account everywhere.",
+        ],
+        [
+          "What if two devices acknowledge it at once?",
+          "Treat acknowledgement as idempotent and keep the first timestamp.",
+        ],
+        [
+          "How do we verify deduplication?",
+          "Replay the same event ID twice and assert that only one alert appears.",
+        ],
+      ],
+    ],
+    [
+      "settle",
+      "Polish empty search results",
+      [
+        [
+          "What should an empty search show?",
+          "Repeat the query and offer to clear active filters.",
+        ],
+        [
+          "What if no filters are active?",
+          "Suggest a shorter query and keep the search field focused.",
+        ],
+        [
+          "Can we keep the old query?",
+          "Yes. Select its text so typing replaces it and an arrow key lets the user edit it.",
+        ],
+      ],
+    ],
+    [
+      "settle",
+      "Restore focus after search",
+      [
+        [
+          "Where does Escape send focus?",
+          "Return it to the previous row and preserve scroll position.",
+        ],
+        ["What if that row has disappeared?", "Choose the nearest surviving row by its old index."],
+        ["What if the list is empty?", "Focus the list heading and announce the empty state."],
+        [
+          "Should Escape clear the query first?",
+          "Inside the search field, clear a nonempty query first. A second Escape closes search.",
+        ],
+      ],
+    ],
+    [
+      "settle",
+      "Preview the dark theme",
+      [
+        [
+          "Which colors need a contrast check?",
+          "Check muted text, keyboard focus rings and disabled controls on both panel backgrounds.",
+        ],
+        [
+          "Which background should we check first?",
+          "Start with the raised panel. Its lighter fill reduces contrast for muted labels.",
+        ],
+        [
+          "What about selected rows?",
+          "Check text and icons against the selection fill in both focused and unfocused windows.",
+        ],
+        [
+          "Should the ring change for selected rows?",
+          "Use a small offset so the ring touches the panel background.",
+        ],
+        [
+          "How can we test this quickly?",
+          "Build a sample row for each interaction state and tab through them with the keyboard.",
+        ],
+        [
+          "Do we need a high contrast example?",
+          "Yes. Include a forced-colors preview that uses the system highlight color.",
+        ],
+      ],
+    ],
+  ],
+  Atlas: [
+    [
+      "archive",
+      "Replace the map legend",
+      [
+        [
+          "What belongs in the legend?",
+          "Show route colors, closures and the current location marker.",
+        ],
+        [
+          "Should it cover the map?",
+          "Use a collapsible corner panel and keep attribution visible.",
+        ],
+        [
+          "What happens on a small screen?",
+          "Open the legend in a bottom sheet that can be dismissed by swiping down.",
+        ],
+      ],
+    ],
+    [
+      "settle",
+      "Cache offline routes",
+      [
+        [
+          "Which routes should be available offline?",
+          "Store saved routes and the last opened route. Display the last sync time.",
+        ],
+        [
+          "Do we cache the entire map?",
+          "Limit tiles to a corridor around each route and include a low zoom overview.",
+        ],
+        [
+          "How can I see the download size?",
+          "Estimate it from the tile count and recent average tile size before downloading.",
+        ],
+        [
+          "Can downloads resume?",
+          "Record completed tile IDs and fetch only missing tiles after reconnecting.",
+        ],
+        [
+          "What if a route changes halfway through?",
+          "Finish against a versioned manifest and queue a refresh for the newer version.",
+        ],
+        [
+          "What if we run out of storage?",
+          "Pause the download and offer to remove older offline areas.",
+        ],
+        [
+          "Which areas should be suggested first?",
+          "List unpinned areas by last use and show their sizes.",
+        ],
+        [
+          "Can we protect pinned routes?",
+          "Exclude their tiles from automatic eviction, including tiles shared with other routes.",
+        ],
+        [
+          "What if two routes share a tile?",
+          "Store it once and remove it only when no remaining route references it.",
+        ],
+        [
+          "How do we know a route is usable?",
+          "Verify the manifest locally before marking it available offline.",
+        ],
+        [
+          "What is the final smoke test?",
+          "Download two overlapping routes, remove one, enable airplane mode and open the other at each cached zoom level.",
+        ],
+      ],
+    ],
+    [
+      "settle",
+      "Simplify route exports",
+      [
+        [
+          "What format should we use for trail exports?",
+          "Use GPX for tracks and waypoints. Keep elevation in meters.",
+        ],
+        ["What happens to breaks in the track?", "Start a new GPX track segment after each gap."],
+        [
+          "Should timestamps be local?",
+          "Write UTC timestamps with a Z suffix so other apps can convert them.",
+        ],
+        [
+          "Can we include a waypoint description?",
+          "Yes. Escape XML characters and write the description in the desc element.",
+        ],
+        [
+          "How do we verify the export?",
+          "Import it again and compare segment counts, waypoint names and coordinates.",
+        ],
+      ],
+    ],
+    [
+      "settle",
+      "Check distance rounding",
+      [
+        [
+          "How should short distances display?",
+          "Show meters below one kilometer, then kilometers with one decimal place.",
+        ],
+        [
+          "What about 999.9 meters?",
+          "Round to whole meters before choosing the unit so it displays as 1.0 km.",
+        ],
+      ],
+    ],
+    [
+      "settle",
+      "Review the elevation profile",
+      [
+        [
+          "How can we make steep sections easier to find?",
+          "Label sustained climbs with grade and distance.",
+        ],
+        [
+          "How long is a sustained climb?",
+          "Start with a 200 m window and make the minimum grade configurable.",
+        ],
+        [
+          "How do we avoid spikes from GPS noise?",
+          "Smooth the elevation samples before calculating slope.",
+        ],
+        [
+          "Can you show the math?",
+          "A 12 m rise over 200 m of horizontal distance gives a 6% grade.",
+        ],
+        [
+          "What happens at a recording gap?",
+          "Split the profile at the gap and restart the slope calculation.",
+        ],
+        [
+          "Can we link the chart to the map?",
+          "Highlight the matching route segment while the pointer moves over the chart.",
+        ],
+        ["What about touch?", "Tap the profile to pin a marker. Tap again to clear it."],
+        [
+          "How should keyboard users move it?",
+          "Use arrow keys to step between samples and announce distance and elevation.",
+        ],
+        ["Can we jump between climbs?", "Add previous and next climb controls above the profile."],
+        [
+          "How would we test a flat route?",
+          "Use constant elevation samples and verify the chart stays level with no climb labels.",
+        ],
+      ],
+    ],
+    [
+      "settle",
+      "Check waypoint names",
+      [
+        [
+          "How do we handle duplicate waypoint names?",
+          "Keep both waypoints and show their coordinates below each name.",
+        ],
+        [
+          "What if the coordinates match too?",
+          "Show the creation date and offer to merge the two records.",
+        ],
+        [
+          "Should we merge automatically?",
+          "No. Matching coordinates can represent different stops on a loop.",
+        ],
+        [
+          "What happens to notes during a merge?",
+          "Preview both notes and let the user choose which text to keep.",
+        ],
+      ],
+    ],
+    [
+      "ready",
+      "Cluster nearby map pins",
+      [
+        [
+          "How should map pins behave at low zoom?",
+          "Group nearby pins into clusters. Show the count on each cluster and zoom to its bounds when selected.",
+        ],
+        ["How close is nearby?", "Start with a 44 pixel radius in screen coordinates."],
+        [
+          "Does that change on a Retina display?",
+          "Use CSS pixels so the target has the same visual size across displays.",
+        ],
+        [
+          "What if the pins sit on the same coordinates?",
+          "At maximum zoom, fan them out around the shared point with short leader lines.",
+        ],
+        [
+          "How many can we fan out?",
+          "Cap it at eight. Beyond that, open a scrollable list of places.",
+        ],
+        [
+          "Can we filter the list?",
+          "Apply the map filters first so the list and count always agree.",
+        ],
+        [
+          "What happens when I pan?",
+          "Recompute clusters for the viewport plus a small margin to reduce flicker near the edges.",
+        ],
+        [
+          "Will that handle thousands of pins?",
+          "Build a spatial index once and query the visible bounds on each move.",
+        ],
+        [
+          "What about the date line?",
+          "Split a crossing viewport into two longitude ranges and deduplicate by pin ID.",
+        ],
+        [
+          "How should screen readers announce a cluster?",
+          'Use a label like "12 places, zoom in to explore" and expose the cluster as a button.',
+        ],
+      ],
+    ],
+  ],
+};
+
+export const seed = Effect.fn("seedDev")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const home = yield* Config.String("TALOS_HOME");
+  const database = path.join(home, "userdata", "statev2.sqlite");
+  const workspace = path.join(home, "dev");
+  if (
+    (yield* fs.exists(database)) ||
+    (yield* fs.exists(path.join(home, "userdata", "state.sqlite")))
+  )
+    return;
+  const temp = yield* fs.makeTempDirectoryScoped({ directory: path.dirname(database) });
+  const file = path.join(temp, "statev2.sqlite");
+  const runtime = layerWithRegistry({ name: "talos-dev" }, layerFromAdapters([]), {
+    databaseLayer: Sqlite.layerFromPath(file).pipe(Layer.provide(NodeServices.layer)),
+    runEffectWorker: false,
+  });
+  const services = ThreadImport.layer.pipe(
+    Layer.provideMerge(Layer.merge(runtime, NodeCrypto.layer)),
+  );
+  yield* Effect.gen(function* () {
+    const random = yield* SecureRandom.SecureRandom;
+    const sink = yield* EventSinkV2;
+    const imports = yield* ThreadImport.ThreadImportService;
+    const threads = yield* ThreadManagementService;
+    for (const [title, rows] of Object.entries(projects)) {
+      const workspaceRoot = path.join(workspace, title.toLowerCase());
+      yield* fs.makeDirectory(workspaceRoot, { recursive: true });
+      const notes = rows.map(([, topic, turns]) => `## ${topic}\n\n${turns[0][1]}`);
+      const readme = path.join(workspaceRoot, "README.md");
+      if (!(yield* fs.exists(readme)))
+        yield* fs.writeFileString(readme, [`# ${title}`, ...notes].join("\n\n") + "\n", {
+          flag: "wx",
+        });
+      const projectId = ProjectId.make(yield* random.uuidV4());
+      const commandId = CommandId.make(yield* random.uuidV4());
+      const now = yield* DateTime.now;
+      const planned = planProjectCommand({
+        command: {
+          type: "project.create",
+          projectId,
+          commandId,
+          title,
+          workspaceRoot,
+          trackedFolders: [],
+        },
+        state: { project: undefined, workspaceOwner: undefined },
+        eventId: EventId.make(yield* random.uuidV4()),
+        now,
+      });
+      if (Result.isFailure(planned)) return yield* planned.failure;
+      yield* sink.commitProjectCommand({
+        projectId,
+        commandId,
+        commandType: "project.create",
+        acceptedAt: now,
+        event: planned.success,
+      });
+      for (const [state, topic, turns] of rows) {
+        const end = yield* DateTime.now;
+        const { threadId } = yield* imports.importThread({
+          source: {
+            environmentId: EnvironmentId.make("dev"),
+            threadId: ThreadId.make(yield* random.uuidV4()),
+            handoffId: "seed",
+          },
+          projectId,
+          title: topic,
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: DEFAULT_MODEL },
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          linkOrigin: undefined,
+          messages: turns.flatMap(([question, answer], index) => {
+            const at = DateTime.subtract(end, { minutes: turns.length - index });
+            return [
+              { role: "user" as const, text: question, createdAt: DateTime.formatIso(at) },
+              {
+                role: "assistant" as const,
+                text: answer,
+                createdAt: DateTime.formatIso(DateTime.add(at, { seconds: 15 })),
+              },
+            ];
+          }),
+        });
+        if (state !== "ready")
+          yield* threads.dispatch({
+            type: state === "archive" ? "thread.archive" : "thread.settle",
+            threadId,
+            commandId: CommandId.make(yield* random.uuidV4()),
+          });
+      }
+    }
+  }).pipe(Effect.provide(services));
+  // Publish only a complete, closed database. A concurrent creator always wins.
+  yield* fs.link(file, database);
+});
+
+if (import.meta.main)
+  Command.make("seed-dev", {}, () => seed()).pipe(
+    Command.run({ version: "0.0.0" }),
+    Effect.scoped,
+    Effect.provide(NodeServices.layer),
+    NodeRuntime.runMain,
+  );

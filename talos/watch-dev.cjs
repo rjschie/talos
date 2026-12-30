@@ -4,7 +4,7 @@ const { execFileSync } = require("node:child_process");
 const { transform, sources } = require("./overlay.cjs");
 
 const root = process.argv[2];
-if (!root || !fs.existsSync(".git/talos-dev") || fs.realpathSync(root) === process.cwd()) {
+if (!root || !fs.existsSync(".talos-dev") || fs.realpathSync(root) === process.cwd()) {
   throw new Error("Run via talos/run-dev.sh in a disposable Dev copy");
 }
 const dirs = [
