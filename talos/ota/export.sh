@@ -12,7 +12,9 @@ cd apps/mobile
 export NODE_ENV=production
 fingerprint=$(node_modules/.bin/expo-updates fingerprint:generate --platform ios --workflow managed | jq -er '.hash | select(test("^[a-f0-9]{40}$"))')
 echo "Linux iOS fingerprint $fingerprint" | tee -a "$GITHUB_STEP_SUMMARY"
-if [[ "$MODE" != check && "$fingerprint" != "$(jq -r .linux <<< "$BASELINE")" ]]; then
+linux=$(jq -r .linux <<< "$BASELINE")
+[[ "$MODE" == check || "$linux" =~ ^[a-f0-9]{40}$ ]]
+if [[ "$fingerprint" != "$linux" && "$MODE" != stable && "$MODE" != check ]]; then
   echo "::error::Native iOS changes require a new TestFlight build and baseline."
   exit 1
 fi
@@ -31,8 +33,14 @@ fi
 latest=$(curl -fsSL --retry 3 https://github.com/rjschie/talos-ota/releases/latest/download/update.json)
 runtime=$(jq -er .runtime <<< "$BASELINE")
 previous=$(jq -r --arg runtime "$runtime" '.body | fromjson | select(.runtimeVersion == $runtime) | .metadata.digest // "rollback"' <<< "$latest")
-if [[ "$previous" == rollback && "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+if [[ "$previous" == rollback && "$MODE" == stable ]]; then
   echo "Rollback active. Resume with manual publication." >> "$GITHUB_STEP_SUMMARY"
+elif [[ "$fingerprint" != "$linux" ]]; then
+  [[ "$MODE" == stable ]]
+  jq -n --arg sha "$(git rev-parse HEAD)" --arg linux "$fingerprint" --arg digest "$digest" \
+    --argjson baseline "$BASELINE" '{sha:$sha,linux:$linux,digest:$digest,baseline:$baseline}' > testflight.json
+  echo "native=true" >> "$GITHUB_OUTPUT"
+  echo "Queued internal TestFlight build for $STABLE_TAG on the signing Mac" >> "$GITHUB_STEP_SUMMARY"
 elif [[ "$digest" == "${previous:-$(jq -r .digest <<< "$BASELINE")}" ]]; then
   echo "No iOS change" >> "$GITHUB_STEP_SUMMARY"
 else

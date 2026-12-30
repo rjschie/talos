@@ -385,3 +385,18 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: bash talos/xcloud-prototype/finish.sh
+
+  ios:
+    needs: [plan, attach]
+    if: needs.plan.outputs.version != '0.0.0'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Check the published release for iOS changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: rjschie/talos
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: gh workflow run talos-ota.yml --ref main -f mode=stable -f revision="v$VERSION"

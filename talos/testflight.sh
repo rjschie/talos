@@ -46,6 +46,11 @@ node_modules/.bin/expo-updates fingerprint:generate --platform ios --workflow ma
 runtime=$(jq -er '.hash | select(test("^[a-f0-9]{40}$"))' "$out/runtime.json")
 export EXPO_UPDATES_FINGERPRINT_OVERRIDE="$runtime"
 echo "Managed iOS fingerprint $runtime"
+# The default five seconds expired during build 6. Replace only the disposable copy.
+for scanner in ../../node_modules/.pnpm/expo-modules-autolinking@58.1.0_*/node_modules/expo-modules-autolinking/build/platforms/apple/moduleScanner.js; do
+  [[ -f "$scanner" ]] || continue
+  sed -i '' 's/timeout: 5000/timeout: 120000/' "$scanner"
+done
 node_modules/.bin/expo prebuild --clean --platform ios --no-install
 (cd ios && pod install)
 # Expo leaves the share extension team unset. Xcode needs it on the target to assign the App Group.
