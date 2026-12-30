@@ -1,0 +1,4 @@
+interface:
+  display_name: "Talos release"
+  short_description: "Review and tag a Talos patch, minor or major release"
+  default_prompt: "Use $release patch to prepare the next Talos release."

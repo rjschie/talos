@@ -102,3 +102,9 @@ Each paired host sends its own alerts. The Worker accepts only hosts with a priv
 4. Pair the TestFlight app directly over Tailscale. In Settings, open Notifications and enable the host. Allow iOS alerts. Lock the phone and finish a turn on that host. Tap the alert to check it opens the original thread. Turn off that host and repeat to verify silence.
 
 Registration needs a connected, key-bound session with thread read access. Turning off alerts removes its token. Revoking the session stops delivery. The Worker forwards a generic alert with environment and thread IDs to Apple. It stores no registration list. Alerts expire after five minutes. Delivery failures appear in host logs and leave the thread intact.
+
+## Prepare a manual release
+
+Use `$release patch`, `$release minor`, `$release major` or ask to prepare a Talos release. The [release skill](../.agents/skills/release/SKILL.md) reviews the full history and drafts the notes before asking for approval. Use a clean, up-to-date main checkout with the previous stable tag fetched.
+
+For a script-only preview, run `node talos/tag.cjs patch`. Fill the printed coverage file and edit the proposed notes, then run `node talos/tag.cjs patch review`. Neither command tags or publishes. After approval, commit and push only the reviewed notes if needed. Once main CI passes, `node talos/tag.cjs patch publish APPROVED_DIGEST` pushes one annotated tag to the fork. A changed release requires a fresh review.
