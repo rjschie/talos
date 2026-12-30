@@ -1,0 +1,63 @@
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  objectVersion = 56;
+  objects = {
+    A9C3283365E2FF1D13668199 = {
+      isa = PBXProject;
+      compatibilityVersion = "Xcode 14.0";
+      buildConfigurationList = 873C094EA47D41BE0DFF70AD;
+      mainGroup = 9131B44A378AF8F28B45EC17;
+      targets = (15EEE87F53A1718647E29BFC);
+    };
+    9131B44A378AF8F28B45EC17 = {
+      isa = PBXGroup;
+      children = (759A6A55EB9E64B50FFBF3B2);
+      sourceTree = "<group>";
+    };
+    759A6A55EB9E64B50FFBF3B2 = {
+      isa = PBXFileReference;
+      explicitFileType = wrapper.framework;
+      path = TalosIOS.framework;
+      sourceTree = BUILT_PRODUCTS_DIR;
+    };
+    15EEE87F53A1718647E29BFC = {
+      isa = PBXNativeTarget;
+      buildConfigurationList = 238B45D5F69C5FDEA40D774E;
+      buildPhases = (415A3ED6A6F21891286D88B9);
+      name = TalosIOS;
+      productName = TalosIOS;
+      productReference = 759A6A55EB9E64B50FFBF3B2;
+      productType = "com.apple.product-type.framework";
+    };
+    415A3ED6A6F21891286D88B9 = { isa = PBXSourcesBuildPhase; files = (); };
+    873C094EA47D41BE0DFF70AD = {
+      isa = XCConfigurationList;
+      buildConfigurations = (7FA7A4746124AC23454639B0);
+      defaultConfigurationName = Release;
+    };
+    238B45D5F69C5FDEA40D774E = {
+      isa = XCConfigurationList;
+      buildConfigurations = (E130561D4904EDA6441AB8AE);
+      defaultConfigurationName = Release;
+    };
+    7FA7A4746124AC23454639B0 = {
+      isa = XCBuildConfiguration;
+      buildSettings = { SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 16.0; };
+      name = Release;
+    };
+    E130561D4904EDA6441AB8AE = {
+      isa = XCBuildConfiguration;
+      buildSettings = {
+        CODE_SIGNING_ALLOWED = NO;
+        CURRENT_PROJECT_VERSION = 1;
+        GENERATE_INFOPLIST_FILE = YES;
+        PRODUCT_BUNDLE_IDENTIFIER = com.rjschie.talos.iosbuild;
+        PRODUCT_NAME = TalosIOS;
+        VERSIONING_SYSTEM = "apple-generic";
+      };
+      name = Release;
+    };
+  };
+  rootObject = A9C3283365E2FF1D13668199;
+}

@@ -40,7 +40,7 @@ elif [[ "$fingerprint" != "$linux" ]]; then
   jq -n --arg sha "$(git rev-parse HEAD)" --arg linux "$fingerprint" --arg digest "$digest" \
     --argjson baseline "$BASELINE" '{sha:$sha,linux:$linux,digest:$digest,baseline:$baseline}' > testflight.json
   echo "native=true" >> "$GITHUB_OUTPUT"
-  echo "Queued internal TestFlight build for $STABLE_TAG on the signing Mac" >> "$GITHUB_STEP_SUMMARY"
+  echo "Queued internal TestFlight build for $STABLE_TAG in Xcode Cloud" >> "$GITHUB_STEP_SUMMARY"
 elif [[ "$digest" == "${previous:-$(jq -r .digest <<< "$BASELINE")}" ]]; then
   echo "No iOS change" >> "$GITHUB_STEP_SUMMARY"
 else

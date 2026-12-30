@@ -7,3 +7,11 @@ Keep TalosMacRelease configured for branch changes with prefix `talos-cloud-mac-
 For a rehearsal, run `bash talos/xcloud/trial.sh` from the current tip of `origin/main`. Version 0.0.0 only verifies the packages. Never publish a temporary draft.
 
 For a failed release, inspect the corresponding Xcode build and Actions logs. Re-run all jobs on the tag to get a fresh temporary branch and draft. A successful run removes its temporary branch and draft. After a failed run stops, discard its unpublished talos-cloud-mac draft and matching temporary branch. Never move the stable tag. An already published latest tag is a no-op.
+
+## iOS
+
+Use the TalosIOSRelease workflow with branch changes restricted to the prefix `talos-cloud-ios-`. Disable tag and pull request triggers. Select `talos/xcloud/TalosIOS.xcodeproj`, the TalosIOS scheme and Build for any iOS device. The small framework starts the post-build script. The script generates the Expo workspace in a disposable checkout, archives Talos and both extensions, and checks the signed IPA before any upload.
+
+Set the GitHub repository variable `TALOS_APPLE_TEAM_ID`. The Xcode Cloud workflow uses the redacted `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `TALOS_NOTARY_BASE64` and `GITHUB_RELEASE_TOKEN` variables. The Apple key needs provisioning and internal TestFlight access. The GitHub token needs Contents write for the temporary draft. No Mac signing certificate is required.
+
+Run Talos iOS updates on main in `verify` mode to rehearse. The `ship` branch only comes from a stable release with a changed fingerprint. Never publish the temporary draft. GitHub removes the branch and draft after reading the result. After a failed run, check [recovery](../README.md#publish-ios-updates) before deleting either.

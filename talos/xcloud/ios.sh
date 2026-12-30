@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-[[ "$CI_WORKFLOW" == TalosMacRelease && "$CI_BRANCH" =~ ^talos-cloud-mac-ios-(verify|ship)-[0-9]+-[0-9]+$ ]]
+[[ "$CI_WORKFLOW" == TalosIOSRelease && "$CI_BRANCH" =~ ^talos-cloud-ios-(verify|ship)-[0-9]+-[0-9]+$ ]]
 mode=${BASH_REMATCH[1]}
 [[ "$(git rev-parse HEAD)" == "$CI_COMMIT" && -z ${CI_PULL_REQUEST_NUMBER:-} ]]
 token=${GITHUB_RELEASE_TOKEN:-${TALOS_DRAFT_TOKEN:?}}

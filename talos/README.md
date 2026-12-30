@@ -76,17 +76,17 @@ Publishing a stable GitHub release runs **Talos iOS updates**. Linux exports the
 
 Package Talos dispatches the iOS workflow in `stable` mode after publishing. GitHub suppresses release events created with the workflow token. To retry, dispatch `stable` on main with the latest published tag. An active rollback pauses both automatic paths.
 
-On the signing Mac, put the team ID in `~/Library/Application Support/TalosBuilder/ios/team`, use the existing Keychain and signing setup in [builder.md](builder.md), and run `bash talos/ota/install-ios-agent.sh`. The logged-in Mac checks every 15 minutes. It needs GitHub CLI access to read Actions artifacts and write repository variables. The request expires after 90 days. The agent verifies the latest tag and main history, keeps the current iOS marketing version, increments the build number and uploads an internal-only IPA. It adds the valid build to Talos Internal. Only after Apple reports internal testing does it pair the Linux fingerprint and digest with the verified IPA runtime.
+A native change starts [TalosIOSRelease](xcloud/README.md) on Xcode Cloud. Use `verify` on main to rehearse the archive and IPA checks without uploading. For a stable release, the cloud job increments the build number, uploads an internal-only IPA, waits for processing and adds the build to Talos Internal. After Apple reports internal testing, GitHub pairs the verified IPA runtime with the Linux fingerprint and digest in `baseline.json` on the `talos-ios-state` branch. Only the release job changes this file. The Worker targets one active iOS runtime.
 
-Check `agent.log` and the tag directory under the same iOS folder. After a failed archive, resolve the error, confirm no build is running and no saved build exists, then remove that tag's `started` file to retry. After an interrupted upload, check App Store Connect before retrying. Remove `uploading` only if Apple did not receive the IPA. If Apple accepted that exact build, create `uploaded` instead. Stop the agent with `launchctl bootout "gui/$(id -u)/com.rjschie.talos.ios"` before reinstalling or switching Macs. Run only one signing agent.
+If the job fails, inspect both logs and check TestFlight before retrying. A failed handoff can leave a valid build in TestFlight. Recover its runtime and build number from the draft's `ios.json` and its Linux fingerprint and digest from the Actions artifact `native-request`. Confirm the commit and testing group before updating the state branch. Never reuse an uploaded build number.
 
-For manual recovery, use the same committed revision on main for both steps. Run the TestFlight script above and the workflow in `check` mode. Set the version in the repository variable `TALOS_IOS_BASELINE` before checking. Linux and macOS can produce different Expo fingerprints. Pair them only after verifying the IPA for that revision. Set the variable to a JSON object with these fields.
+For manual recovery, use the same committed revision on main for both steps. Run the TestFlight script above and the workflow in `check` mode. Check the marketing version in the state branch first. Linux and macOS can produce different Expo fingerprints. Pair them only after verifying the IPA for that revision. Keep these fields in the state file.
 
-- `version` is the iOS marketing version.
+- `version` is the iOS marketing version. Record the build number in `build` and the source commit in `sha`.
 - `runtime` is the verified IPA fingerprint, also in the saved build's runtime.json under `hash`.
 - `linux` and `digest` are the Linux fingerprint and payload digest in the check summary.
 
-When changing versions, pause automatic publication by clearing the Linux fingerprint until the new binary is ready. The Worker targets one active iOS runtime. Other builds retain their last working update.
+When changing versions, pause automatic publication by clearing the Linux fingerprint until the new binary is ready. Other builds retain their last working update.
 
 Run the workflow on main with `publish` to retry a release. Use `rollback` to sign a fresh return to the embedded app. Allow a minute for the Worker cache, then reopen online twice. Offline clients keep their cached version until they connect. Automatic publishing pauses after rollback. Use `republish` with a known good first-parent SHA to resume, even for identical content. Every publication still requires the matching Linux fingerprint. Never promote an older manifest by changing the latest tag. The client compares timestamps.
 

@@ -1,13 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-[[ ${CI_WORKFLOW:-} == TalosMacRelease && ${CI_XCODEBUILD_ACTION:-} =~ ^(build|archive)$ ]] || exit 0
+[[ ${CI_XCODEBUILD_ACTION:-} =~ ^(build|archive)$ ]] || exit 0
 [[ ${CI_XCODEBUILD_EXIT_CODE:?} == 0 && $(uname -m) == arm64 ]]
 [[ -z ${CI_PULL_REQUEST_NUMBER:-} ]]
-if [[ ${CI_BRANCH:-} == talos-cloud-mac-ios-* ]]; then
+if [[ ${CI_WORKFLOW:-} == TalosIOSRelease ]]; then
   cd "${CI_PRIMARY_REPOSITORY_PATH:?}"
   exec bash talos/xcloud/ios.sh
 fi
+[[ ${CI_WORKFLOW:-} == TalosMacRelease ]] || exit 0
 [[ ${CI_BRANCH:-} =~ ^talos-cloud-mac-[0-9]+-[0-9]+-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]
 export VERSION=${BASH_REMATCH[1]}
 cd "${CI_PRIMARY_REPOSITORY_PATH:?}"
