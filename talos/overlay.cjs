@@ -502,20 +502,12 @@ Step "Setting up the`,
   if (file === "apps/mobile/src/features/settings/SettingsAboutRouteScreen.tsx")
     text = text
       .replace(
-        'import Constants from "expo-constants";',
-        'import Constants from "expo-constants";\nimport { isEmbeddedLaunch } from "expo-updates";',
-      )
-      .replace(
         "{versionLabel}</Text>",
-        `Talos {versionLabel}</Text>
-        {updateCheckAvailable && !isEmbeddedLaunch ? (
-          <Text className="text-sm text-foreground">OTA 1</Text>
-        ) : null}
-        <Text className="text-sm text-foreground-muted">${upstreamLabel}</Text>`,
+        `Talos {versionLabel}</Text>\n        <Text className="text-sm text-foreground-muted">${upstreamLabel}</Text>`,
       )
       .replace(
         "version: versionLabel",
-        `version: "Talos " + versionLabel + (updateCheckAvailable && !isEmbeddedLaunch ? ", OTA 1" : "") + ", ${upstreamLabel}"`,
+        'version: "Talos " + versionLabel + ", ' + upstreamLabel + '"',
       );
   if (file === "apps/mobile-nitro/src/features/settings/AboutScreens.tsx")
     text = text.replace(
