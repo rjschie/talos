@@ -55,14 +55,6 @@ if [[ "$mode" == ship ]]; then
   [[ "$(apple highest)" == "$highest" ]]
   [[ "$runtime" != "$(jq -er .runtime <<<"$request")" ]]
   bash talos/export-ios.sh "$out" "$version" "$build" --upload
-  for ((i=0; i<60; i++)); do
-    state=$(apple check "$build" "$version")
-    echo "Build $build $state"
-    [[ "$state" != IN_BETA_TESTING ]] || break
-    if [[ "$state" == unassigned ]]; then apple distribute "$build" "$version"; fi
-    sleep 20
-  done
-  [[ "$state" == IN_BETA_TESTING ]]
 fi
 jq -n --arg runtime "$runtime" --arg sha "$CI_COMMIT" --arg mode "$mode" --argjson build "$build" \
   '{runtime:$runtime,sha:$sha,mode:$mode,build:$build}' > "$work/ios.json"

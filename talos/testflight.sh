@@ -21,7 +21,13 @@ check_number() {
   done
 }
 check_number
-out=$(mktemp -d "$HOME/Library/Caches/Talos-iOS.XXXXXXXX")
+if [[ -n ${CI_DERIVED_DATA_PATH:-} && ${CI_WORKFLOW:-} == TalosIOSRelease ]]; then
+  # Source paths affect compiler cache keys. Each cloud build has its own Mac.
+  out="$HOME/Library/Caches/Talos-iOS-cloud"
+  mkdir "$out"
+else
+  out=$(mktemp -d "$HOME/Library/Caches/Talos-iOS.XXXXXXXX")
+fi
 trap 'rm -rf "$out"' EXIT
 git clone --local --no-checkout . "$out/src"
 cd "$out/src"
@@ -30,8 +36,8 @@ git checkout --detach HEAD
 git remote remove origin
 export CI=true pnpm_config_strict_peer_dependencies=false
 export PATH="$PWD/node_modules/.bin:$PATH"
-pnpm install --frozen-lockfile
-node talos/prepare.cjs
+pnpm --filter @t3tools/monorepo --filter "@t3tools/mobile..." install --frozen-lockfile
+node talos/prepare.cjs --mobile
 cd apps/mobile
 unset T3CODE_IOS_PERSONAL_TEAM
 export TALOS_IOS_OTA=1 APP_VARIANT=production NODE_ENV=production EXPO_NO_GIT_STATUS=1 EXPO_NO_TELEMETRY=1
@@ -87,7 +93,12 @@ archive_flags=(-allowProvisioningUpdates)
 if [[ -n ${TALOS_ASC_KEY_PATH:-} ]]; then
   archive_flags=(CODE_SIGNING_ALLOWED=NO)
 fi
-xcodebuild -workspace ios/Talos.xcworkspace -scheme Talos -configuration Release \
+# Keep disposable archive products separate from Xcode Cloud's compiler cache.
+if [[ -n ${CI_DERIVED_DATA_PATH:-} ]]; then
+  archive_flags+=(COMPILATION_CACHE_ENABLE_CACHING=YES
+    "COMPILATION_CACHE_CAS_PATH=$CI_DERIVED_DATA_PATH/CompilationCache.noindex")
+fi
+xcodebuild -showBuildTimingSummary -workspace ios/Talos.xcworkspace -scheme Talos -configuration Release \
   -destination 'generic/platform=iOS' -derivedDataPath "$out/derived" \
   -archivePath "$out/Talos.xcarchive" "${archive_flags[@]}" \
   EXPO_UPDATES_FINGERPRINT_OVERRIDE="$runtime" CODE_SIGN_STYLE=Automatic \

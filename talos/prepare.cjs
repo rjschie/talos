@@ -52,8 +52,10 @@ assert.match(tag, /^v\d+\.\d+\.\d+$/);
 execFileSync(process.execPath, [".github/scripts/set-release-version.cjs", tag.slice(1)]);
 apply(process.cwd(), git("ls-files", "-z", "--", ...roots).split("\0"));
 const mode = process.argv[2];
-assert.ok(mode === undefined || mode === "--desktop" || mode === "--packaging");
-if (mode !== "--packaging") {
+assert.ok([undefined, "--desktop", "--mobile", "--packaging"].includes(mode));
+if (mode === "--mobile") {
+  catalogs("mobile");
+} else if (mode !== "--packaging") {
   for (const app of mode === "--desktop" ? ["desktop", "web"] : ["desktop", "mobile", "web"]) {
     catalogs(app);
   }

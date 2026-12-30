@@ -9,6 +9,13 @@ baseline=$(gh api "$state?ref=talos-ios-state")
 current=$(jq -rc '.content | gsub("[[:space:]]";"") | @base64d | fromjson' <<<"$baseline")
 version=$(jq -er .version <<<"$current")
 if [[ "$MODE" == ship ]]; then
+  : "${APPLE_API_KEY_ID:?}" "${APPLE_API_ISSUER:?}" "${APPLE_API_KEY_BASE64:?}"
+  umask 077
+  export TALOS_ASC_KEY_PATH="$RUNNER_TEMP/testflight.p8"
+  trap 'rm -f "$TALOS_ASC_KEY_PATH"' EXIT
+  printf %s "$APPLE_API_KEY_BASE64" | base64 --decode > "$TALOS_ASC_KEY_PATH"
+  unset APPLE_API_KEY_BASE64
+  node talos/ota/testflight.mjs highest >/dev/null
   version=${TAG#v}
   [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $(gh release view --json tagName --jq .tagName) == "$TAG" ]]
   [[ "$(git rev-parse "refs/tags/$TAG^{commit}")" == "$COMMIT" ]]
@@ -35,6 +42,16 @@ jq -e --arg sha "$COMMIT" --arg mode "$MODE" '
   .sha == $sha and .mode == $mode and (.runtime | test("^[a-f0-9]{40}$")) and
   (.build | type == "number" and . > 0)' "$result" >/dev/null
 if [[ "$MODE" == ship ]]; then
+  [[ "$(gh release view --json tagName --jq .tagName)" == "$TAG" ]]
+  build=$(jq -er .build "$result")
+  for ((i=0; i<60; i++)); do
+    status=$(node talos/ota/testflight.mjs check "$build" "$version")
+    echo "Build $build $status"
+    [[ "$status" != IN_BETA_TESTING ]] || break
+    if [[ "$status" == unassigned ]]; then node talos/ota/testflight.mjs distribute "$build" "$version"; fi
+    sleep 20
+  done
+  [[ "$status" == IN_BETA_TESTING ]]
   [[ "$(gh release view --json tagName --jq .tagName)" == "$TAG" ]]
   next=$(jq -c --slurpfile result "$result" '
     {linux,digest,version,runtime:$result[0].runtime,build:$result[0].build,sha}' testflight.json)
