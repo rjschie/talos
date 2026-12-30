@@ -79,7 +79,11 @@ plutil -replace UILaunchStoryboardName -string TalosLaunch ios/Talos/Info.plist
 for plist in ios/{Talos,ExpoWidgetsTarget,expo-sharing-extension}/Info.plist; do
   plutil -replace CFBundleVersion -string "$build" "$plist"
 done
-xcodebuild -workspace ios/Talos.xcworkspace -scheme Talos -configuration Release \
+auth=()
+if [[ -n ${TALOS_ASC_KEY_PATH:-} ]]; then
+  auth=(-authenticationKeyPath "$TALOS_ASC_KEY_PATH" -authenticationKeyID "${APPLE_API_KEY_ID:?}" -authenticationKeyIssuerID "${APPLE_API_ISSUER:?}")
+fi
+xcodebuild ${auth[@]+"${auth[@]}"} -workspace ios/Talos.xcworkspace -scheme Talos -configuration Release \
   -destination 'generic/platform=iOS' -derivedDataPath "$out/derived" \
   -archivePath "$out/Talos.xcarchive" -allowProvisioningUpdates \
   EXPO_UPDATES_FINGERPRINT_OVERRIDE="$runtime" CODE_SIGN_STYLE=Automatic \

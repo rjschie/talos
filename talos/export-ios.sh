@@ -19,7 +19,11 @@ if [[ $# == 3 ]]; then
   plutil -insert teamID -string "$TALOS_APPLE_TEAM_ID" "$options"
   plutil -insert manageAppVersionAndBuildNumber -bool false "$options"
   plutil -insert testFlightInternalTestingOnly -bool true "$options"
-  xcodebuild -exportArchive -archivePath "$out/Talos.xcarchive" -exportPath "$out/export" \
+  auth=()
+  if [[ -n ${TALOS_ASC_KEY_PATH:-} ]]; then
+    auth=(-authenticationKeyPath "$TALOS_ASC_KEY_PATH" -authenticationKeyID "${APPLE_API_KEY_ID:?}" -authenticationKeyIssuerID "${APPLE_API_ISSUER:?}")
+  fi
+  xcodebuild ${auth[@]+"${auth[@]}"} -exportArchive -archivePath "$out/Talos.xcarchive" -exportPath "$out/export" \
     -exportOptionsPlist "$options" -allowProvisioningUpdates
 fi
 tmp=$(mktemp -d)
@@ -61,14 +65,22 @@ LC_ALL=C sort "$tmp/ids" | diff -u "$tmp/expected" -
 echo "Verified $out/export/Talos.ipa"
 
 [[ ${4:-} == --upload ]] || exit 0
-signing="$HOME/Library/Application Support/TalosBuilder/signing.json"
-key_id=$(jq -er '.id | select(test("^[A-Z0-9]{10}$"))' "$signing")
-issuer=$(jq -er '.issuer | strings | select(length > 0)' "$signing")
-cd "$tmp"
-export API_PRIVATE_KEYS_DIR="$tmp/private_keys"
-mkdir "$API_PRIVATE_KEYS_DIR"
-security find-generic-password -s talos-notary -a "$key_id" -w |
-  base64 -D > "$API_PRIVATE_KEYS_DIR/AuthKey_$key_id.p8"
+if [[ -n ${TALOS_ASC_KEY_PATH:-} ]]; then
+  key_id=${APPLE_API_KEY_ID:?}
+  issuer=${APPLE_API_ISSUER:?}
+  export API_PRIVATE_KEYS_DIR
+  API_PRIVATE_KEYS_DIR=$(dirname "$TALOS_ASC_KEY_PATH")
+  cd "$tmp"
+else
+  signing="$HOME/Library/Application Support/TalosBuilder/signing.json"
+  key_id=$(jq -er '.id | select(test("^[A-Z0-9]{10}$"))' "$signing")
+  issuer=$(jq -er '.issuer | strings | select(length > 0)' "$signing")
+  cd "$tmp"
+  export API_PRIVATE_KEYS_DIR="$tmp/private_keys"
+  mkdir "$API_PRIVATE_KEYS_DIR"
+  security find-generic-password -s talos-notary -a "$key_id" -w |
+    base64 -D > "$API_PRIVATE_KEYS_DIR/AuthKey_$key_id.p8"
+fi
 auth=(-t ios --api-key "$key_id" --api-issuer "$issuer")
 xcrun altool --validate-app "$tmp/Talos.ipa" "${auth[@]}"
 xcrun altool --upload-package "$tmp/Talos.ipa" "${auth[@]}"

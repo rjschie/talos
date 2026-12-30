@@ -4,19 +4,26 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 
-const { issuer, id } = JSON.parse(
-  NodeFS.readFileSync(NodeOS.homedir() + "/Library/Application Support/TalosBuilder/signing.json"),
-);
-const key = Buffer.from(
-  NodeChildProcess.execFileSync(
-    "security",
-    ["find-generic-password", "-s", "talos-notary", "-a", id, "-w"],
-    {
-      encoding: "utf8",
-    },
-  ),
-  "base64",
-);
+const cloud = process.env.TALOS_ASC_KEY_PATH;
+const { issuer, id } = cloud
+  ? { issuer: process.env.APPLE_API_ISSUER, id: process.env.APPLE_API_KEY_ID }
+  : JSON.parse(
+      NodeFS.readFileSync(
+        NodeOS.homedir() + "/Library/Application Support/TalosBuilder/signing.json",
+      ),
+    );
+const key = cloud
+  ? NodeFS.readFileSync(cloud)
+  : Buffer.from(
+      NodeChildProcess.execFileSync(
+        "security",
+        ["find-generic-password", "-s", "talos-notary", "-a", id, "-w"],
+        {
+          encoding: "utf8",
+        },
+      ),
+      "base64",
+    );
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const header = encode({ alg: "ES256", kid: id, typ: "JWT" });
 const claims = encode({
