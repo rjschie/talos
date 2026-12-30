@@ -42,6 +42,10 @@ git -c user.name=Talos -c user.email=dev@localhost -c commit.gpgSign=false \
 export PATH="$build/node_modules/.bin:$PATH"
 CI=true pnpm_config_strict_peer_dependencies=false pnpm install --frozen-lockfile
 node talos/prepare.cjs
+if [[ ! -e "$TALOS_HOME/userdata/statev2.sqlite" && ! -e "$TALOS_HOME/userdata/state.sqlite" ]]; then
+  cp talos/seed-dev.ts.template apps/server/scripts/seed-dev.ts
+  node apps/server/scripts/seed-dev.ts --log-level warn
+fi
 node talos/watch-dev.cjs "$root" &
 watcher=$!
 trap 'kill "$watcher" 2>/dev/null || true; rm -f "$cache/run.lock"' EXIT

@@ -4,6 +4,8 @@ On macOS, choose **Run Talos** in the project scripts menu or run `bash talos/ru
 
 For local development on macOS, choose **Run Talos Dev** or run `bash talos/run-dev.sh`. Keep editing the original worktree. The launcher snapshots tracked and nonignored files except `.repos` into `~/Library/Caches/TalosDev/<worktree-id>/source` and applies the overlay there. Each worktree gets its own profile under `~/Library/Application Support/TalosDev/<worktree-id>`. The dev runner prints its ports. No production history or pairings are copied.
 
+New Dev profiles start with Atlas, Orchard and Lantern under the profile's `dev/` folder. They have two ready threads, 15 settled and five archived. The launcher imports sample conversations offline, with 2 to 12 turns per thread. It skips existing databases, so edits and deletions survive restarts.
+
 The launcher watches `src` in web, desktop, server and shared packages. The web renderer supports hot reload. Restart the script after changing dependencies, build configuration, translations or files under `talos/`. Stop it before switching branches or removing a worktree. Changes inside the cache are discarded on launch.
 
 The tracked app sources follow upstream. Running them directly starts T3 Code. Build Talos from a clean local copy of a committed revision. From the repository root, run
