@@ -1,3 +1,5 @@
+// Before the next large addition, split CLI installation, packaging and branding into separate modules.
+const privacy = require("./privacy.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
@@ -514,6 +516,7 @@ Step "Setting up the`,
       "detail={t3Platform().appVersion()}",
       'detail={"Talos " + t3Platform().appVersion() + " · ' + upstreamLabel + '"}',
     );
+  text = privacy.transform(file, text);
   text = require("./project-config.cjs")(file, text);
   return require("./import-overlay.cjs")(file, text);
 }
@@ -597,6 +600,7 @@ function apply(dir, files) {
       path.join(dir, meta),
       path.join(dir, meta.replace("com.t3tools.t3code", product.id)),
     );
+  privacy.verify(read, expect);
   assert.equal(JSON.parse(read("apps/desktop/package.json")).productName, product.name);
   expect("apps/desktop/src/app/DesktopEnvironment.ts", 'stageLabel === "Beta" ? APP_BASE_NAME');
   expect("apps/desktop/src/app/DesktopAppIdentity.ts", "environment.displayName.replace");
