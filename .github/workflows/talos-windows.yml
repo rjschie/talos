@@ -1,0 +1,52 @@
+name: Talos Windows tests
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Workspace directory, e.g. packages/shared. Leave empty for compatibility tests.
+        type: string
+      files:
+        description: Space-separated test paths relative to the workspace. Leave empty for the whole package.
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+            !/apps/mobile/modules/t3-terminal/Vendor/**/*.a
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+      - if: inputs.package == 'apps/desktop'
+        run: vp run --filter "@t3tools/desktop" ensure:electron
+      - name: Run Windows tests
+        shell: bash
+        env:
+          PACKAGE: ${{ inputs.package }}
+          FILES: ${{ inputs.files }}
+        run: |
+          if [[ -z "$PACKAGE" && -z "$FILES" ]]; then
+            vp test run apps/desktop/src/electron/WindowsForeground{,FocusThread}.test.ts \
+              packages/shared/src/{atomicWrite,cliRelease,markdownWindowsPaths,path}.test.ts
+          else
+            [[ "$PACKAGE" =~ ^[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$ && -f "$PACKAGE/package.json" ]] || {
+              echo "::error::Choose a workspace directory for package or file tests."
+              exit 1
+            }
+            cd -- "$PACKAGE"
+            read -ra tests <<< "$FILES"
+            for file in "${tests[@]}"; do
+              [[ "$file" != -* && -f "$file" ]] || { echo "Invalid test path: $file"; exit 1; }
+            done
+            vp test run "${tests[@]}"
+          fi

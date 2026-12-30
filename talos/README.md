@@ -26,7 +26,13 @@ The overlay changes the disposable checkout. Keep edits here in the fork and rec
 
 Stage the fork changes and run `node talos/replay.cjs` from the repository root after each significant separation change. The script uses a temporary Git index. It transplants the fork onto the oldest pinned release, merges five consecutive pins, checks the overlay at each release and compares the final tree with the staged fork. A failed step exits with the conflict paths or failed assertion. Releases before the fork existed simulate how the current fork would have merged.
 
-Pushes to `talos/**` branches also run the replay with read-only permissions. Daily sync rotates `releases` when it pins a new stable release. CI runs the replay before building the candidate. Historical checks cover source transformations. Only the newest candidate gets dependency installation, translation regeneration, runtime tests and a Linux package smoke test. Never resolve a conflict by accepting an upstream workflow into the active workflow directory.
+Pull requests and pushes to `main` run the replay, workflow credential tests, import tests and `check:changed` on Linux. CI compares the PR merge against its base commit or a main push against the previous tip. Pushes to `talos/**` branches run only the replay. Daily sync rotates `releases` when it pins a new stable release. CI runs the replay before building the candidate. Historical checks cover source transformations. Sync also checks translations, runs runtime tests and smoke tests the packaged Linux server on the newest candidate. Never resolve a conflict by accepting an upstream workflow into the active workflow directory.
+
+## Windows tests
+
+Pull requests and pushes to `main` run Windows compatibility tests alongside Linux CI. The release workflow also installs and launches the packaged desktop app on Windows.
+
+In Actions, select **Talos Windows tests** and **Run workflow**. Choose a branch and leave both fields blank to repeat the compatibility tests. Enter a workspace such as `packages/shared` to run its Vitest suite. To narrow it down, set **files** to space-separated paths such as `src/path.test.ts src/cliRelease.test.ts`.
 
 ## Import T3 history
 
