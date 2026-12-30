@@ -1,8 +1,11 @@
 import * as NodeAssert from "node:assert/strict";
+import links from "./overlay.cjs";
+import site from "../site/worker.mjs";
 import worker from "./worker.mjs";
 
-const get = (path, method = "GET") =>
-  worker.fetch(new Request("https://app.talos-ai.app" + path, { method }));
+NodeAssert.equal(links.origin, "https://talos-ai.app");
+NodeAssert.equal(site.fetch(new Request(links.origin)).status, 404);
+const get = (path, method = "GET") => worker.fetch(new Request(links.origin + path, { method }));
 const path = "/threads/env%2E1/mcp%3A1%2Fa%253Ab";
 const page = get(path);
 NodeAssert.equal(page.status, 200);
