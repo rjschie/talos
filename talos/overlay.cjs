@@ -1,4 +1,5 @@
 // Before the next large addition, split CLI installation, packaging and branding into separate modules.
+const links = require("./links/overlay.cjs");
 const privacy = require("./privacy.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -72,7 +73,8 @@ function mobileConfig(source) {
 function transform(file, source) {
   const { name, id, home, port, command, repository } = product;
   // Keep protocol identifiers, workspace imports and the bundled t3 executable.
-  let text = source
+  let text = links
+    .threadLinks(file, source)
     .replaceAll("T3 Code", name)
     .replaceAll("t3code_home", "talos_home")
     .replace(/\bT3 home\b/g, name + " home")
@@ -655,6 +657,11 @@ function apply(dir, files) {
   expect("scripts/build-desktop-artifact.ts", 'productName: platform === "linux" ? "Talos"');
   assert.doesNotMatch(read("scripts/build-desktop-artifact.ts"), /T3-Code-/);
   expect("apps/server/src/cli/config.ts", "TALOS_HOME");
+  expect("packages/shared/src/threadLinks.ts", links.origin);
+  expect(
+    "packages/shared/src/threadLinks.ts",
+    "new URL(origin).origin === DEFAULT_HOSTED_APP_URL ? TALOS_ORIGIN",
+  );
   expect("apps/server/src/cli/config.ts", "TALOS_PORT");
   expect("apps/server/src/config.ts", "DEFAULT_PORT = " + product.port);
   expect("apps/server/src/os-jank.ts", product.home);
