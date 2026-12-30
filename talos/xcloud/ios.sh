@@ -46,7 +46,7 @@ source talos/xcloud/ios-signing.sh
 install_ios_identity
 unset identity identity_password
 bash talos/testflight.sh "$version" "$build"
-out="$HOME/Library/Application Support/TalosBuilder/ios/build$build"
+out="$HOME/Library/Application Support/TalosRelease/ios/build$build"
 runtime=$(jq -er .hash "$out/runtime.json")
 [[ "$(draft)" == "$request" ]]
 if [[ "$mode" == ship ]]; then

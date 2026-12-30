@@ -76,7 +76,7 @@ if [[ -n ${TALOS_ASC_KEY_PATH:-} ]]; then
   API_PRIVATE_KEYS_DIR=$(dirname "$TALOS_ASC_KEY_PATH")
   cd "$tmp"
 else
-  signing="$HOME/Library/Application Support/TalosBuilder/signing.json"
+  signing="$HOME/Library/Application Support/TalosRelease/signing.json"
   key_id=$(jq -er '.id | select(test("^[A-Z0-9]{10}$"))' "$signing")
   issuer=$(jq -er '.issuer | strings | select(length > 0)' "$signing")
   cd "$tmp"

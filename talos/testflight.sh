@@ -6,7 +6,7 @@ build=${2:?Supply an increasing build number}
 [[ "$T3CODE_MOBILE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$build" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid iOS version or build number" >&2; exit 1; }
 [[ "$TALOS_APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || { echo "Invalid Apple team ID" >&2; exit 1; }
 umask 077
-store="$HOME/Library/Application Support/TalosBuilder/ios"
+store="$HOME/Library/Application Support/TalosRelease/ios"
 mkdir -p "$store"
 [[ ! -L "$store" ]] || { echo "Expected a local iOS build directory" >&2; exit 1; }
 saved="$store/build$build"
@@ -21,6 +21,9 @@ check_number() {
   done
 }
 check_number
+if [[ ${CI_WORKFLOW:-} != TalosIOSRelease ]]; then
+  source talos/local-node.sh
+fi
 if [[ -n ${CI_DERIVED_DATA_PATH:-} && ${CI_WORKFLOW:-} == TalosIOSRelease ]]; then
   # Source paths affect compiler cache keys. Each cloud build has its own Mac.
   out="$HOME/Library/Caches/Talos-iOS-cloud"
@@ -114,16 +117,3 @@ mv "$out/runtime.json" "$out/Talos.xcarchive" "$out/export" "$out/ExportOptions.
 check_number
 mv "$out/verified" "$saved"
 echo "Build directory: $saved"
-
-[[ ${TALOS_KEEP_PREVIOUS_IOS:-0} != 1 ]] || exit 0
-# Only prune earlier Talos exports after the replacement passed verification.
-for previous in "$store"/build*; do
-  [[ -d "$previous" && ! -L "$previous" ]] || continue
-  number=${previous##*/build}
-  [[ "$number" =~ ^[1-9][0-9]*$ ]] && (( number < build )) || continue
-  archive="$previous/Talos.xcarchive"
-  [[ -d "$archive" && ! -L "$archive" && ! -L "$previous/export" ]] || continue
-  [[ $(plutil -extract ApplicationProperties.CFBundleIdentifier raw "$archive/Info.plist") == com.rjschie.talos ]] || continue
-  [[ $(plutil -extract ApplicationProperties.CFBundleVersion raw "$archive/Info.plist") == "$number" ]] || continue
-  rm -rf "$archive" "$previous/export"
-done
