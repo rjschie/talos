@@ -1,6 +1,8 @@
 # Building Talos
 
-On macOS, choose **Run Talos** in the project scripts menu or run `bash talos/run-mac.sh`. It builds the current commit in `~/Library/Caches/TalosDesktop/<commit>` and reuses that build on later launches. Uncommitted edits stay out of the build. Quit Talos before deleting old build directories. Your profile lives separately in `~/.talos` by default.
+On macOS, install mise and pnpm. Run `mise install "node@$(plutil -extract engines.node raw package.json)"` from the repository root. The launchers use this Node version without changing your global default.
+
+Choose **Run Talos** in the project scripts menu or run `bash talos/run-mac.sh`. It builds the current commit in `~/Library/Caches/TalosDesktop/<commit>` and reuses that build on later launches. Uncommitted edits stay out of the build. Quit Talos before deleting old build directories. Your profile lives separately in `~/.talos` by default.
 
 For local development on macOS, choose **Run Talos Dev** or run `bash talos/run-dev.sh`. Keep editing the original worktree. The launcher snapshots tracked and nonignored files except `.repos` and `.talos` into `.talos/dev/build/` and applies the overlay there. Each worktree gets its own profile under `.talos/dev/profile/`. Removing the worktree deletes both directories, including its Dev threads and sample projects. The dev runner prints its ports. No production history or pairings are copied.
 
@@ -68,11 +70,11 @@ To release a batch of your own changes, push a new, higher `vX.Y.Z` tag on the c
 
 GitHub Actions validates the tag, builds the shared bundle and starts Xcode Cloud through a temporary branch. Apple signs and notarizes the Apple Silicon packages. GitHub verifies the Mac checksums, tests Windows and Linux, then publishes 16 files and SHA256SUMS. Windows packages are unsigned. Add changes in `talos/release-notes/vX.Y.Z.md` before tagging. Automatic sync releases keep the Talos downloads and version-specific notes first, then link to the upstream release and show its highlights in a collapsible section. The upstream commit list stays on the original release page. If upstream notes are unavailable, the link remains. Manual releases omit this section. The release does not deploy to a running VPS.
 
-Keep the local Mac publisher disabled. See [cloud releases](xcloud/README.md) for retries and [Mac recovery](builder.md) for the fallback.
+See [cloud releases](xcloud/README.md) for signing setup and retries. Disable any old local release agents before using Xcode Cloud.
 
 ## Build an internal TestFlight candidate
 
-From a committed Talos checkout on an Apple Silicon Mac, sign in to the developer team in Xcode. Install the pinned Node version, pnpm and CocoaPods with the Ruby xcodeproj gem. Set `TALOS_APPLE_TEAM_ID` to the signing team ID. Run `bash talos/testflight.sh 0.1.0 1` with the desired marketing version and a build number higher than the last one.
+From a committed Talos checkout on an Apple Silicon Mac, sign in to the developer team in Xcode. Use the mise setup above and install CocoaPods with the Ruby xcodeproj gem. Set `TALOS_APPLE_TEAM_ID` to the signing team ID. Run `bash talos/testflight.sh 0.1.0 1` with the desired marketing version and a build number higher than the last one.
 
 The script generates the production iOS project in a disposable checkout under Library/Caches. It archives the app and both extensions, exports an internal-only IPA and checks the distribution signatures, App Group, production push entitlement, versions, the signed update configuration and the embedded offline bundle. It does not upload, tag or publish. The App Store Connect record must use `com.rjschie.talos`. Use the printed build directory for [verification and upload](builder.md#upload-an-internal-testflight-build).
 

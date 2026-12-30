@@ -7,7 +7,8 @@ root=$(pwd -P)
 key=$(printf '%s' "$root" | shasum -a 256 | cut -c1-16)
 dev="$root/.talos/dev"
 build="$dev/build"
-export PATH="$HOME/Library/Application Support/TalosBuilder/node/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+export PATH="$HOME/.cargo/bin:$PATH"
+source talos/local-node.sh
 export RUSTUP_TOOLCHAIN=1.95.0
 export T3CODE_DESKTOP_KEEP_OTHER_DEV_APPS=1
 unset T3CODE_DESKTOP_DEV_REMOTE_T3_SERVER_ENTRY_PATH T3CODE_DESKTOP_HTTPS_ENDPOINTS

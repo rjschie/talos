@@ -9,7 +9,7 @@ const { issuer, id } = cloud
   ? { issuer: process.env.APPLE_API_ISSUER, id: process.env.APPLE_API_KEY_ID }
   : JSON.parse(
       NodeFS.readFileSync(
-        NodeOS.homedir() + "/Library/Application Support/TalosBuilder/signing.json",
+        NodeOS.homedir() + "/Library/Application Support/TalosRelease/signing.json",
       ),
     );
 const key = cloud

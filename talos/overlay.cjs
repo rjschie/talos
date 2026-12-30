@@ -1,4 +1,5 @@
 // Before the next large addition, split CLI installation, packaging and branding into separate modules.
+const links = require("./links/overlay.cjs");
 const privacy = require("./privacy.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -73,9 +74,11 @@ function mobileConfig(source) {
 function transform(file, source) {
   const { name, id, home, port, command, repository } = product;
   // Keep protocol identifiers, workspace imports and the bundled t3 executable.
-  let text = source
+  let text = links
+    .threadLinks(file, source)
     .replaceAll("T3 Code", name)
     .replaceAll("t3code_home", "talos_home")
+    .replaceAll("T3CODE://", "TALOS://")
     .replace(/\bT3 home\b/g, name + " home")
     .replace(/\bT3CODE_(HOME|PORT|CLI_PATH|NPM_LAUNCHER_PATH|RELEASE_BASE_URL)\b/g, "TALOS_$1")
     .replaceAll("com.t3tools.t3code", id)
@@ -93,6 +96,7 @@ function transform(file, source) {
       "https://github.com/" + repository + "/releases/latest/download/install.",
     )
     .replaceAll("pingdotgg/t3code", repository)
+    .replaceAll("pingdotgg%2Ft3code", encodeURIComponent(repository))
     .replaceAll("Run t3 to ", "Run talos to ")
     .replaceAll("Keep using npx t3.", "Use the executable directly.")
     .replace(/(\\?`)t3(\\?`)/g, "$1talos$2")
@@ -582,6 +586,11 @@ function apply(dir, files) {
     if (!fs.lstatSync(target).isFile()) continue;
     const original = read(file);
     const updated = transform(file, original);
+    assert.doesNotMatch(
+      updated,
+      /\bt3code(?:-dev|-preview)?:\/\//i,
+      file + ": upstream app scheme",
+    );
     if (original !== updated) fs.writeFileSync(target, updated);
   }
   const assets = path.join(__dirname, "files");
@@ -677,6 +686,11 @@ function apply(dir, files) {
   expect("scripts/build-desktop-artifact.ts", 'productName: platform === "linux" ? "Talos"');
   assert.doesNotMatch(read("scripts/build-desktop-artifact.ts"), /T3-Code-/);
   expect("apps/server/src/cli/config.ts", "TALOS_HOME");
+  expect("packages/shared/src/connectAuth.ts", `DEFAULT_HOSTED_APP_URL = "${links.origin}"`);
+  expect("packages/shared/src/threadLinks.ts", links.origin);
+  expect("packages/shared/src/promptLinks.ts", "talos://new");
+  expect("packages/shared/src/remote.ts", "talos://pair");
+  expect("packages/shared/src/threadLinks.ts", "includes(new URL(origin).origin) ? TALOS_ORIGIN");
   expect("apps/server/src/cli/config.ts", "TALOS_PORT");
   expect("apps/server/src/config.ts", "DEFAULT_PORT = " + product.port);
   expect("apps/server/src/os-jank.ts", product.home);
