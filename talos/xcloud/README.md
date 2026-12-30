@@ -2,7 +2,7 @@
 
 Push a new stable vX.Y.Z tag on a first-parent main commit. Package Talos runs for the tag. The sync workflow dispatches it explicitly because pushes with GitHub's workflow token do not start other workflows.
 
-Keep TalosMacRelease configured for branch changes with prefix `talos-cloud-mac-` only. Restrict push access to trusted release maintainers. Disable pull request builds. The shared framework scheme runs the post-build hook. Maintain the redacted variables `TALOS_P12_BASE64`, `TALOS_P12_PASSWORD`, `TALOS_NOTARY_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, and `GITHUB_RELEASE_TOKEN` with Contents write on rjschie/talos. The previous name `TALOS_DRAFT_TOKEN` works until rotation.
+Keep TalosMacRelease configured for branch changes with prefix `talos-cloud-mac-` only. Restrict push access to trusted release maintainers. Disable pull request builds. Select `talos/xcloud/Talos.xcodeproj`, the TalosMac scheme and Build for any Mac. Both schemes use the same post-build hook. Maintain the redacted variables `TALOS_P12_BASE64`, `TALOS_P12_PASSWORD`, `TALOS_NOTARY_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, and `GITHUB_RELEASE_TOKEN` with Contents write on rjschie/talos. The previous name `TALOS_DRAFT_TOKEN` works until rotation.
 
 For a rehearsal, run `bash talos/xcloud/trial.sh` from the current tip of `origin/main`. Version 0.0.0 only verifies the packages. Never publish a temporary draft.
 
@@ -10,7 +10,7 @@ For a failed release, inspect the corresponding Xcode build and Actions logs. Re
 
 ## iOS
 
-Use the TalosIOSRelease workflow with branch changes restricted to the prefix `talos-cloud-ios-`. Disable tag and pull request triggers. Select `talos/xcloud/TalosIOS.xcodeproj`, the TalosIOS scheme and Build for any iOS device. The small framework starts the post-build script. The script generates the Expo workspace in a disposable checkout, archives Talos and both extensions, and checks the signed IPA before any upload.
+Use the TalosIOSRelease workflow with branch changes restricted to the prefix `talos-cloud-ios-`. Disable tag and pull request triggers. Select `talos/xcloud/Talos.xcodeproj`, the TalosIOS scheme and Build for any iOS device. The small framework starts the post-build script. The script generates the Expo workspace in a disposable checkout, archives Talos and both extensions, and checks the signed IPA before any upload.
 
 Set the GitHub repository variable `TALOS_APPLE_TEAM_ID`. The Xcode Cloud workflow uses the redacted `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `TALOS_NOTARY_BASE64` and `GITHUB_RELEASE_TOKEN` variables. The Apple API key needs read access to provisioning profiles and internal TestFlight access. Store the Apple Distribution identity and its password in the redacted variables `TALOS_IOS_P12_BASE64` and `TALOS_IOS_P12_PASSWORD`. Use the App Store Connect distribution profiles named `Talos Cloud <bundle-id>` for com.rjschie.talos and its .sharing and .widgets extensions. Renew all three profiles when rotating the certificate. The post-build script preserves the generated entitlements before Xcode signs the IPA with the distribution identity. The GitHub token needs Contents write for the temporary draft. No Mac signing certificate is required.
 

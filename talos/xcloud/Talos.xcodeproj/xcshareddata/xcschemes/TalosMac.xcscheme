@@ -14,10 +14,10 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "15EEE87F53A1718647E29BFC"
-               BuildableName = "TalosIOS.framework"
-               BlueprintName = "TalosIOS"
-               ReferencedContainer = "container:TalosIOS.xcodeproj">
+               BlueprintIdentifier = "F5EEE87F53A1718647E29BFC"
+               BuildableName = "Talos.framework"
+               BlueprintName = "Talos"
+               ReferencedContainer = "container:Talos.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
