@@ -60,7 +60,7 @@ To release a batch of your own changes, push a new, higher `vX.Y.Z` tag on the c
 
 GitHub Actions validates the tag, builds the shared bundle and starts Xcode Cloud through a temporary branch. Apple signs and notarizes the Apple Silicon packages. GitHub verifies the Mac checksums, tests Windows and Linux, then publishes 16 files and SHA256SUMS. Windows packages are unsigned. Add changes in `talos/release-notes/vX.Y.Z.md` before tagging. The release does not deploy to a running VPS.
 
-Keep the local Mac publisher disabled. See [cloud releases](xcloud-prototype/README.md) for retries and [Mac recovery](builder.md) for the fallback.
+Keep the local Mac publisher disabled. See [cloud releases](xcloud/README.md) for retries and [Mac recovery](builder.md) for the fallback.
 
 ## Build an internal TestFlight candidate
 

@@ -24,7 +24,7 @@ curl -fsSL --retry 3 "$api/runs/$run" | jq -e --arg sha "$CI_COMMIT" --arg versi
   ("talos-cloud-mac-" + (.id|tostring) + "-" + (.run_attempt|tostring) + "-v" + $version) == $bridge and
   (.event == "workflow_dispatch" or .event == "push") and .path == ".github/workflows/talos-release.yml" and
   .head_repository.full_name == "rjschie/talos" and .head_sha == $sha and
-  (if $version == "0.0.0" then .head_branch == "talos/xcloud-prototype"
+  (if $version == "0.0.0" then .event == "workflow_dispatch" and .head_branch == "main"
    else .head_branch == ("v" + $version) or .head_branch == "main" end)
 ' >/dev/null
 digest=$(jq -er '.digest | capture("^sha256:(?<hash>[0-9a-f]{64})$").hash' <<<"$artifact")

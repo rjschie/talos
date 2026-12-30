@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Stable version without v, or 0.0.0 on the prototype branch
+        description: Stable version without v, or 0.0.0 on main for a rehearsal
         type: string
         required: true
       commit:
@@ -43,8 +43,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" == refs/heads/talos/xcloud-prototype ]]; then
-            [[ "$COMMIT" == "$GITHUB_SHA" && "$VERSION" == 0.0.0 ]]
+          if [[ "$GITHUB_REF" == refs/heads/main && "$VERSION" == 0.0.0 ]]; then
+            [[ "$COMMIT" == "$GITHUB_SHA" ]]
           else
             if [[ "$GITHUB_REF_TYPE" == tag ]]; then
               VERSION=${GITHUB_REF_NAME#v}
@@ -384,7 +384,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: bash talos/xcloud-prototype/finish.sh
+      - run: bash talos/xcloud/finish.sh
 
   ios:
     needs: [plan, attach]

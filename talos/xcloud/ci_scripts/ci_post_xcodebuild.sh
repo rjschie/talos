@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-[[ ${CI_WORKFLOW:-} == TalosMacPrototype && ${CI_XCODEBUILD_ACTION:-} =~ ^(build|archive)$ ]] || exit 0
+[[ ${CI_WORKFLOW:-} == TalosMacRelease && ${CI_XCODEBUILD_ACTION:-} =~ ^(build|archive)$ ]] || exit 0
 [[ ${CI_XCODEBUILD_EXIT_CODE:?} == 0 && $(uname -m) == arm64 ]]
 [[ -z ${CI_PULL_REQUEST_NUMBER:-} ]]
 [[ ${CI_BRANCH:-} =~ ^talos-cloud-mac-[0-9]+-[0-9]+-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]
@@ -41,7 +41,7 @@ tar -xzf "$work/$archive" -C "$work/node" --strip-components=1
 npm install --prefix "$work/node" -g "$(node -p 'require("./package.json").packageManager')"
 
 source talos/package-mac.sh
-GH_TOKEN="$token" bash talos/xcloud-prototype/fetch-bundle.sh &
+GH_TOKEN="$token" bash talos/xcloud/fetch-bundle.sh &
 bundle_pid=$!
 prepare_mac --shared
 pass=$(openssl rand -hex 24)
@@ -66,4 +66,4 @@ printf %s "$key" | base64 -D > "$APPLE_API_KEY"
 unset key
 package_mac
 notarize_mac
-GH_TOKEN="$token" bash talos/xcloud-prototype/assets.sh --upload
+GH_TOKEN="$token" bash talos/xcloud/assets.sh --upload

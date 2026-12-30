@@ -30,8 +30,7 @@ files=(incoming/desktop-{win,linux}/* incoming/server-{linux-arm64,linux-x64,win
 [[ ${#files[@]} == 16 ]]
 for file in "${files[@]}"; do test -s "$file"; done
 
-if [[ "$GITHUB_REF" == refs/heads/talos/xcloud-prototype ]]; then
-  [[ "$VERSION" == 0.0.0 ]]
+if [[ "$GITHUB_REF" == refs/heads/main && "$VERSION" == 0.0.0 ]]; then
   echo "Verified 16 release assets. Rehearsal only."
 else
   tag=v$VERSION

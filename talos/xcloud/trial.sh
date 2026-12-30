@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 repo=rjschie/talos
-branch=talos/xcloud-prototype
+branch=main
 sha=$(git rev-parse HEAD)
 [[ $(gh api "repos/$repo/commits/$branch" --jq .sha) == "$sha" ]]
 run=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$repo/actions/workflows/talos-release.yml/dispatches" \
