@@ -53,6 +53,10 @@ for scanner in ../../node_modules/.pnpm/expo-modules-autolinking@58.1.0_*/node_m
 done
 node_modules/.bin/expo prebuild --clean --platform ios --no-install
 (cd ios && pod install)
+# Xcode Cloud disables automatic resolution, and Expo recreates the workspace.
+swiftpm=ios/Talos.xcworkspace/xcshareddata/swiftpm
+mkdir -p "$swiftpm"
+cp ../../talos/xcloud/Package.resolved "$swiftpm/"
 # Expo leaves the share extension team unset. Xcode needs it on the target to assign the App Group.
 ruby -rxcodeproj -e '
   project = Xcodeproj::Project.open("ios/Talos.xcodeproj")
