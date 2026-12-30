@@ -18,9 +18,28 @@ id=${asset#js-}
 # Fetch public provenance independently of the draft. A draft writer must
 # never be able to substitute arbitrary code for the signing job.
 api=https://api.github.com/repos/$repo/actions
-artifact=$(curl -fsSL --retry 3 "$api/artifacts/${id%.zip}")
+fetch_metadata() {
+  local delay status code
+  local output="${RUNNER_TEMP:?}/bundle-metadata.json"
+  for delay in 5 15 30 60 0; do
+    if status=$(curl -fsSL --max-time 60 -o "$output" -w '%{http_code}' "$1"); then
+      cat "$output"
+      return
+    else
+      code=$?
+    fi
+    case "$code:$status" in
+      6:*|7:*|18:*|28:*|35:*|52:*|56:*|92:*|22:408|22:429|22:500|22:502|22:503|22:504) ;;
+      *) return "$code" ;;
+    esac
+    (( delay )) || return "$code"
+    echo "Bundle metadata request failed (curl $code, HTTP $status). Retrying in ${delay}s." >&2
+    sleep "$delay"
+  done
+}
+artifact=$(fetch_metadata "$api/artifacts/${id%.zip}")
 run=$(jq -er 'select(.name == "js-bundle" and (.expired | not)) | .workflow_run.id' <<<"$artifact")
-curl -fsSL --retry 3 "$api/runs/$run" | jq -e --arg sha "$CI_COMMIT" --arg version "$VERSION" --arg bridge "$tag" '
+fetch_metadata "$api/runs/$run" | jq -e --arg sha "$CI_COMMIT" --arg version "$VERSION" --arg bridge "$tag" '
   ("talos-cloud-mac-" + (.id|tostring) + "-" + (.run_attempt|tostring) + "-v" + $version) == $bridge and
   (.event == "workflow_dispatch" or .event == "push") and .path == ".github/workflows/talos-release.yml" and
   .head_repository.full_name == "rjschie/talos" and .head_sha == $sha and

@@ -451,6 +451,8 @@ Step "Setting up the`,
       )
       .replace(/      <p [^>]+>\n        <T>\n          Skip the install[^]*?<\/p>\n/, "");
   if (file.startsWith("scripts/")) text = text.replaceAll("T3CodeDev", name + "Dev");
+  if (file === "scripts/build-desktop-artifact.ts")
+    text = text.replace('"scripts/sign-macos.ts"', '"talos/sign-macos.mjs"');
   if (file === "apps/mobile/app.config.ts") text = mobileConfig(text);
   if (file.endsWith("CompactBrandTitle.tsx"))
     text = text.replace('WORDMARK_SUFFIX = "Code"', 'WORDMARK_SUFFIX = "Talos"');
@@ -622,6 +624,7 @@ function apply(dir, files) {
   expect("apps/server/src/cloud/bootService.ts", product.id + ".service");
   expect("scripts/smoke-desktop-app.ts", "userdata/cli-command-first-launch");
   expect("scripts/build-desktop-artifact.ts", "buildConfig.dmg = { sign: signed,");
+  expect("scripts/build-desktop-artifact.ts", 'sign: path.join(repoRoot, "talos/sign-macos.mjs")');
   expect("scripts/build-desktop-artifact.ts", 'productName: platform === "linux" ? "Talos"');
   assert.doesNotMatch(read("scripts/build-desktop-artifact.ts"), /T3-Code-/);
   expect("apps/server/src/cli/config.ts", "TALOS_HOME");
