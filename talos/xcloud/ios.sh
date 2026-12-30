@@ -51,6 +51,7 @@ runtime=$(jq -er .hash "$out/runtime.json")
 [[ "$(draft)" == "$request" ]]
 if [[ "$mode" == ship ]]; then
   [[ "$(gh_api release view --json tagName --jq .tagName)" == "$(jq -er .tag <<<"$request")" ]]
+  [[ "v$version" == "$(jq -er .tag <<<"$request")" ]]
   [[ "$(apple highest)" == "$highest" ]]
   [[ "$runtime" != "$(jq -er .runtime <<<"$request")" ]]
   bash talos/export-ios.sh "$out" "$version" "$build" --upload

@@ -54,6 +54,10 @@ jobs:
             exit 0
           fi
           baseline=$(git show origin/talos-ios-state:baseline.json | jq -ec .)
+          # Rehearse a tagged native build, including recovery of an older release.
+          if [[ "$MODE" == check && "$REVISION" == v* ]]; then
+            baseline=$(jq -c --arg version "${REVISION#v}" '.version = $version' <<<"$baseline")
+          fi
           echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
           echo "runtime=$(jq -er .runtime <<<"$baseline")" >> "$GITHUB_OUTPUT"
           echo "commit=$sha" >> "$GITHUB_OUTPUT"

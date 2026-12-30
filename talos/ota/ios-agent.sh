@@ -37,7 +37,8 @@ trap 'rm -rf "$tmp"' EXIT
 gh run download "$artifact" -n "testflight-$tag" -D "$tmp"
 request="$tmp/testflight.json"
 sha=$(jq -er '.sha | select(test("^[0-9a-f]{40}$"))' "$request")
-version=$(jq -er '.baseline.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' "$request")
+version=$(jq -er '.version | select(test("^[0-9]+[.][0-9]+[.][0-9]+$"))' "$request")
+[[ "v$version" == "$tag" ]]
 jq -e '(.linux | test("^[a-f0-9]{40}$")) and .linux != .baseline.linux and
        (.digest | test("^[a-zA-Z0-9_-]{43}$"))' "$request" >/dev/null
 current() {
@@ -98,7 +99,7 @@ fi
 echo "Build $build $state"
 [[ "$state" == IN_BETA_TESTING ]] || exit 0
 current
-baseline=$(jq -c --arg runtime "$runtime" '{version:.baseline.version,linux,digest,runtime:$runtime}' "$request")
+baseline=$(jq -c --arg runtime "$runtime" '{version,linux,digest,runtime:$runtime}' "$request")
 gh variable set TALOS_IOS_BASELINE --body "$baseline"
 gh variable get TALOS_IOS_BASELINE | jq -e --argjson expected "$baseline" '. == $expected'
 touch "$job/done"
