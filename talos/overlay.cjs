@@ -267,8 +267,36 @@ const installFromArchive =`,
   if (legacy) yield* linkTalosRuntime(input, paths.versionDir);
   const alreadyPinned = complete && (entryExists || legacy);`,
       );
+  if (file === "apps/server/src/cloud/bootService.ts")
+    text = text
+      .replace("  serviceTaskName,", "  serviceTaskDomain,\n  serviceTaskName,")
+      .replaceAll('yield* windowsVariable("USERDOMAIN")', "taskDomain")
+      .replace(
+        "const windowsSession: WindowsSession",
+        'const taskDomain = serviceTaskDomain(yield* windowsVariable("USERDOMAIN"));\n  const windowsSession: WindowsSession',
+      );
   if (file === "apps/server/src/serviceLauncher.ts")
     text = text
+      .replace(
+        /serviceTaskName\(((?:process\.)?env\.USERDOMAIN \?\? "")/g,
+        "serviceTaskName(serviceTaskDomain($1)",
+      )
+      .replace(
+        "/** Task Scheduler names",
+        `// Windows OpenSSH can report WORKGROUP instead of the local account's machine.
+export function serviceTaskDomain(domain: string) {
+  if (domain.toUpperCase() !== "WORKGROUP") return domain;
+  const result = NodeChildProcess.spawnSync(windowsSystem32Path(process.env, "whoami.exe"), [], {
+    windowsHide: true,
+    encoding: "utf8",
+    timeout: 3000,
+  });
+  const owner = result.status === 0 && result.stdout.trim().split("\\\\", 2);
+  return owner && owner.length === 2 && owner[0] ? owner[0].toUpperCase() : domain;
+}
+
+/** Task Scheduler names`,
+      )
       .replace('join(localAppData, "t3code", unitName)', 'join(localAppData, "talos", unitName)')
       .replace(
         'process.platform === "win32" ? "t3.exe" : "t3"',
@@ -618,6 +646,9 @@ function apply(dir, files) {
   expect("apps/desktop/src/app/DesktopLifecycle.ts", "talos-import-history");
   expect("apps/desktop/src/app/DesktopApp.ts", "DEFAULT_DESKTOP_BACKEND_PORT = " + product.port);
   expect("apps/server/src/cloud/bootService.ts", product.id + ".service");
+  expect("apps/server/src/cloud/bootService.ts", "serviceTaskName(\n      taskDomain,");
+  expect("apps/server/src/serviceLauncher.ts", "serviceTaskDomain(env.USERDOMAIN");
+  expect("apps/server/src/serviceLauncher.ts", "serviceTaskDomain(process.env.USERDOMAIN");
   expect("scripts/smoke-desktop-app.ts", "userdata/cli-command-first-launch");
   expect("scripts/build-desktop-artifact.ts", "buildConfig.dmg = { sign: signed,");
   expect("scripts/build-desktop-artifact.ts", 'sign: path.join(repoRoot, "talos/sign-macos.mjs")');
