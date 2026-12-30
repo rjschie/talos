@@ -484,6 +484,10 @@ Step "Setting up the`,
   if (file === "scripts/build-desktop-artifact.ts")
     text = text.replace('"scripts/sign-macos.ts"', '"talos/sign-macos.mjs"');
   if (file === "apps/mobile/app.config.ts") text = mobileConfig(text);
+  if (file === "apps/web/src/components/sidebar/SidebarChrome.tsx")
+    text = text
+      .replace('<T3Wordmark aria-label="T3"', "<T3Wordmark aria-hidden")
+      .replace('{"Code"}', `{"${name}"}`);
   if (file.endsWith("CompactBrandTitle.tsx"))
     text = text.replace('WORDMARK_SUFFIX = "Code"', 'WORDMARK_SUFFIX = "Talos"');
   if (file.endsWith("project.pbxproj"))
@@ -690,6 +694,7 @@ function apply(dir, files) {
   expect("packages/ssh/src/tunnel.ts", "command -v talos");
   expect("packages/shared/src/cliRelease.ts", product.repository);
   expect("apps/web/src/components/T3Wordmark.tsx", 'viewBox="20 20 88 88"');
+  expect("apps/web/src/components/sidebar/SidebarChrome.tsx", '{"Talos"}');
   expect("apps/mobile/src/components/T3Wordmark.tsx", 'accessibilityLabel="Talos"');
   for (const file of ["scripts/install.sh", "scripts/install.ps1"]) {
     assert.doesNotMatch(read(file), /npm install -g t3@|█|########## ########|~\\\.t3\)/);
