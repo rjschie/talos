@@ -12,9 +12,38 @@ cat <<NOTES
 The Mac app is signed and notarized. The Windows installer is unsigned. Both Linux downloads are for x64. [Verify a download]($base/SHA256SUMS).
 NOTES
 
-if [[ -s "talos/release-notes/$tag.md" ]]; then
+notes="talos/release-notes/$tag.md"
+notes_size=0
+if [[ -s "$notes" ]]; then
   echo
-  cat "talos/release-notes/$tag.md"
+  cat "$notes"
+  notes_size=$(wc -c < "$notes")
+fi
+
+# Only sync merges carry this trailer. Manual patch releases keep their reviewed notes.
+if [[ "$(git show -s --format='%(trailers:key=Talos-Release,valueonly)' "$COMMIT")" == "$tag" ]]; then
+  previous=$(git show "$COMMIT^1:talos/upstream" | cut -d' ' -f1)
+  url="https://github.com/pingdotgg/t3code/releases/tag/$upstream"
+  cat <<NOTES
+
+## Upstream update
+
+Updated T3 Code from $previous to [$upstream]($url).
+NOTES
+
+  # Keep the highlights before the upstream commit list. Reserve room for Talos.
+  limit=$((125000 - 3000 - notes_size))
+  if (( limit > 0 )) && body=$(gh api "repos/pingdotgg/t3code/releases/tags/$upstream" |
+    jq -er --arg tag "$upstream" --argjson limit "$limit" '
+      select(.tag_name == $tag and .draft == false and .prerelease == false)
+      | .body // ""
+      | sub("<details\\b.*"; ""; "im")
+      | if length > $limit then .[:$limit] | sub("[^\\n]*$"; "") + "\n*Excerpt. See the original release for more.*" else . end
+      | select(test("\\S"))'); then
+    printf '\n<details>\n<summary>View T3 Code %s highlights</summary>\n\n%s\n\n</details>\n' "$upstream" "$body"
+  else
+    echo "Upstream changelog unavailable. Keeping the original release link." >&2
+  fi
 fi
 
 cat <<NOTES
