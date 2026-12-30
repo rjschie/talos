@@ -210,7 +210,7 @@ const envInput = /(^|\/)\.env[^/]*$/;
 const checkInput = new RegExp(
   `${generatedInput.source}|${declarationInput.source}|${envInput.source}`,
 );
-const outsideCheckInputs = /(^|\/)node_modules\/|^\.talos\//;
+const inNodeModules = /(^|\/)node_modules\//;
 
 const INPUT_CATEGORY_LABELS = {
   tracked: "tracked files",
@@ -251,14 +251,14 @@ export const ignoredCheckInputs = Effect.fn("checkChanged.ignoredCheckInputs")(f
     [list([...ignored, "--directory"]), list(["-k", "--directory"])],
     { concurrency: 2 },
   );
-  const entries = [...new Set([...listed, ...replaced])].sort();
+  const entries = [...new Set([...listed, ...replaced])]
+    .filter((entry) => !entry.startsWith(".talos/"))
+    .sort();
   // git lists an untracked directory whose contents are all ignored together with them;
   // listing it again would walk its node_modules.
   const directories = entries.filter(
     (entry, index) =>
-      entry.endsWith("/") &&
-      !outsideCheckInputs.test(entry) &&
-      !entries[index + 1]?.startsWith(entry),
+      entry.endsWith("/") && !inNodeModules.test(entry) && !entries[index + 1]?.startsWith(entry),
   );
   const files = entries.filter((entry) => !entry.endsWith("/"));
   // Calls fit Windows' 32,767-character command line: 16 covers `:(literal)`, quotes, a space.
@@ -271,9 +271,7 @@ export const ignoredCheckInputs = Effect.fn("checkChanged.ignoredCheckInputs")(f
   }
   // A nested repository is listed by its directory, as the old pathspecs listed it.
   return files
-    .filter(
-      (file) => !outsideCheckInputs.test(file) && (file.endsWith("/") || checkInput.test(file)),
-    )
+    .filter((file) => !inNodeModules.test(file) && (file.endsWith("/") || checkInput.test(file)))
     .sort();
 });
 
