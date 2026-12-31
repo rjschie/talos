@@ -8,7 +8,7 @@ For browser checks on macOS, choose **Run Talos Dev Web** or run `bash talos/run
 
 For desktop development on macOS, choose **Run Talos Dev** or run `bash talos/run-dev.sh`. The launcher snapshots tracked and nonignored files except `.repos` and `.talos` into `.talos/dev/build/` and applies the overlay there. Each worktree gets its own profile under `.talos/dev/profile/`. Removing the worktree deletes both directories, including its Dev threads and sample projects. The dev runner prints its ports. No production history or pairings are copied.
 
-On macOS, Setup Worktree installs workspace dependencies and prepares Talos Dev in parallel. New worktrees and disposable builds use pnpm's global virtual store. Use `pnpm_config_enable_global_virtual_store=true vp i` to keep that layout on manual installs. Plain `vp i` can recreate a local store. Existing local installs keep their layout. Cargo shares the resource monitor build across worktrees with identical monitor sources and checks the toolchain and build flags when needed.
+Setup Worktree uses mise and pnpm to install the locked dependencies, including the local `vp` executable. On macOS it also prepares Talos Dev in parallel. New worktrees and disposable builds use pnpm's global virtual store. Use `pnpm_config_enable_global_virtual_store=true mise exec -- pnpm install --frozen-lockfile` to keep that layout on manual installs. Plain `pnpm install` can recreate a local store. Existing local installs keep their layout. Cargo shares the resource monitor build across worktrees with identical monitor sources and checks the toolchain and build flags when needed.
 
 Talos keeps the last four versions of each desktop overlay, server bundle and Electron bundle under `~/Library/Caches/TalosDev`. Ordinary source edits update the prepared copy in place. Changes to shared packages rebuild both bundles. Vite serves the local renderer. The first non-loopback browser request starts the static web build and the browser reloads while it waits.
 
@@ -47,9 +47,9 @@ cd "$build"
 git sparse-checkout set --no-cone '/*' '!/.repos/'
 git checkout --detach HEAD
 git remote remove origin
-vp i
-node talos/prepare.cjs
-vp run build:desktop
+mise exec -- pnpm install --frozen-lockfile
+mise exec -- node talos/prepare.cjs
+mise exec -- pnpm run build:desktop
 ```
 
 The disposable checkout excludes uncommitted edits and later changes to the source worktree. The CLI launcher is `talos`. Linux and macOS run `talos`. Windows runs `talos.exe`. Each version keeps the original archive name as a hard link for older launchers. On macOS, the background service now runs `~/.talos/runtime/launcher/talos`. If you previously granted Full Disk Access to the old launcher, you may need to grant it again for the new path. Talos releases include the Talos installers. The upstream scripts in the source tree install T3 Code.

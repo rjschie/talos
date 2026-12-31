@@ -16,7 +16,7 @@ const shared =
     JSON.parse(fs.readFileSync(modules, "utf8")).virtualStoreDir !== ".pnpm");
 run(
   process.execPath,
-  ["scripts/setup-worktree.ts"],
+  [require("node:path").resolve(__dirname, "../scripts/setup-worktree.ts")],
   shared ? { ...process.env, pnpm_config_enable_global_virtual_store: "true" } : process.env,
 );
 if (mac) run("bash", ["talos/run-dev.sh", "--prepare"]);

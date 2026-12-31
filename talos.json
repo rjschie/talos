@@ -22,7 +22,7 @@
     },
     {
       "name": "Setup Worktree",
-      "command": "bash talos/setup-worktree.sh",
+      "command": "mise exec -- node talos/setup-worktree.cjs",
       "icon": "configure",
       "runOnWorktreeCreate": true
     }
