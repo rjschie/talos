@@ -31,7 +31,7 @@ import { layerWithRegistry } from "../testkit/ProviderReplayHarness.ts";
 
 type Turn = readonly [question: string, answer: string];
 type Conversation = readonly [
-  state: "archive" | "settle" | "ready",
+  state: "archive" | "settle" | "ready" | "worktree",
   title: string,
   turns: readonly [Turn, Turn, ...Turn[]],
 ];
@@ -107,7 +107,7 @@ const projects: Record<string, readonly Conversation[]> = {
       ],
     ],
     [
-      "settle",
+      "worktree",
       "Add frost warning thresholds",
       [
         [
@@ -273,7 +273,7 @@ const projects: Record<string, readonly Conversation[]> = {
       ],
     ],
     [
-      "settle",
+      "ready",
       "Improve keyboard navigation",
       [
         [
@@ -427,7 +427,7 @@ const projects: Record<string, readonly Conversation[]> = {
       ],
     ],
     [
-      "settle",
+      "ready",
       "Cache offline routes",
       [
         [
@@ -576,7 +576,7 @@ const projects: Record<string, readonly Conversation[]> = {
       ],
     ],
     [
-      "ready",
+      "worktree",
       "Cluster nearby map pins",
       [
         [
@@ -625,6 +625,9 @@ export const seed = Effect.fn("seedDev")(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const home = yield* Config.String("TALOS_HOME");
+  const branch = yield* Config.String("TALOS_DEV_BRANCH");
+  const worktreePath = yield* Config.String("TALOS_DEV_WORKTREE");
+  const studio = yield* Config.Boolean("TALOS_DEV_STUDIO");
   const database = path.join(home, "userdata", "statev2.sqlite");
   const workspace = path.join(home, "dev");
   if (
@@ -647,6 +650,7 @@ export const seed = Effect.fn("seedDev")(function* () {
     const imports = yield* ThreadImport.ThreadImportService;
     const threads = yield* ThreadManagementService;
     for (const [title, rows] of Object.entries(projects)) {
+      if ((title === "Atlas") !== studio) continue;
       const workspaceRoot = path.join(workspace, title.toLowerCase());
       yield* fs.makeDirectory(workspaceRoot, { recursive: true });
       const notes = rows.map(([, topic, turns]) => `## ${topic}\n\n${turns[0][1]}`);
@@ -689,6 +693,7 @@ export const seed = Effect.fn("seedDev")(function* () {
           },
           projectId,
           title: topic,
+          ...(state === "worktree" ? { branch, worktreePath } : {}),
           modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: DEFAULT_MODEL },
           runtimeMode: "approval-required",
           interactionMode: "default",
@@ -705,7 +710,7 @@ export const seed = Effect.fn("seedDev")(function* () {
             ];
           }),
         });
-        if (state !== "ready")
+        if (state === "archive" || state === "settle")
           yield* threads.dispatch({
             type: state === "archive" ? "thread.archive" : "thread.settle",
             threadId,

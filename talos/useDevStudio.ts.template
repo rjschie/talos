@@ -1,0 +1,35 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { useAtomValue } from "@effect/atom-react";
+import { useEffect, useEffectEvent, useRef } from "react";
+import { connectPairing } from "../connection/onboarding";
+import { useEnvironments } from "../state/environments";
+import { peerLinkEnvironment } from "../state/peerLinks";
+import { useAtomCommand } from "../state/use-atom-command";
+
+const studioId = import.meta.env.VITE_TALOS_STUDIO_ID;
+
+export function useDevStudio(environmentId: EnvironmentId | null) {
+  const { isReady, presentationById } = useEnvironments();
+  const canPair = useAtomValue(peerLinkEnvironment.pairClient.permissionAtom(environmentId));
+  const request = useAtomCommand(peerLinkEnvironment.pairClient);
+  const connect = useAtomCommand(connectPairing);
+  const attempted = useRef(false);
+  const pair = useEffectEvent(async (primary: EnvironmentId, studio: EnvironmentId) => {
+    const result = await request({ environmentId: primary, input: { environmentId: studio } });
+    if (result._tag !== "Success" || result.value.type !== "credential") return;
+    const [host] = result.value.urls;
+    if (!host) return;
+    await connect({
+      host,
+      pairingCode: result.value.credential,
+      expectedEnvironmentId: studio,
+    });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Pair this Dev client with its local Studio server once the primary session is ready.
+  useEffect(() => {
+    if (!studioId || !environmentId || !isReady || !canPair || attempted.current) return;
+    attempted.current = true;
+    const studio = EnvironmentId.make(studioId);
+    if (!presentationById.has(studio)) void pair(environmentId, studio);
+  }, [environmentId, isReady, canPair, presentationById]);
+}

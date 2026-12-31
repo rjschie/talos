@@ -508,6 +508,18 @@ Step "Setting up the`,
     text = text.replace(/MARKETING_VERSION = [\d.]+;/g, `MARKETING_VERSION = ${version};`);
   if (file === "apps/mobile-nitro/android/app/build.gradle.kts")
     text = text.replace(/(nitroVersionName"\).orNull \?: )"[\d.]+"/, `$1"${version}"`);
+  if (devBuild && file === "packages/contracts/src/settings.ts")
+    text = text.replace(
+      /(persistComposerContextStrip: Schema.Boolean.pipe\(\s*Schema.withDecodingDefault\(Effect.succeed\()false/,
+      "$1true",
+    );
+  if (devBuild && file === "apps/web/src/components/DevReplayHost.tsx") {
+    const primary = "const environmentId = usePrimaryEnvironmentId();";
+    assert.ok(text.includes(primary), file);
+    text =
+      'import { useDevStudio } from "./useDevStudio";\n' +
+      text.replace(primary, primary + "\n  useDevStudio(environmentId);");
+  }
   if (devBuild && file === "apps/mobile/src/persistence/mobile-preferences.ts")
     text = text.replace(
       "parsed === null ? {} : sanitizePreferences(parsed)",

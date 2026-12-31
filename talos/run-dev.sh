@@ -18,11 +18,12 @@ unset T3CODE_HOME T3CODE_PORT T3CODE_PORT_OFFSET T3CODE_DESKTOP_HOST_SCOPE T3COD
 settingsSource="${TALOS_HOME:-$HOME/.talos}/userdata"
 export TALOS_HOME="$dev/profile"
 export T3CODE_DESKTOP_USER_DATA_DIR="$TALOS_HOME/electron"
-export T3CODE_DEV_INSTANCE="talos-$key" T3CODE_DEV_SEED=0
-[[ ! -L "$TALOS_HOME" ]] || exit 1
+export T3CODE_DEV_INSTANCE="talos-$key" T3CODE_DEV_SEED=0 T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD=0
+[[ ! -L "$TALOS_HOME" && ! -L "$dev/studio" ]] || exit 1
 mkdir -p "$TALOS_HOME/userdata"
 touch "$TALOS_HOME/userdata/cli-command-first-launch"
 echo "Talos Dev profile: $TALOS_HOME"
+source talos/dev-studio.sh
 installDependencies() {
   # pnpm refuses to switch stores under an existing install.
   if [[ ! -f node_modules/.modules.yaml ]] || ! grep -q '"virtualStoreDir": ".pnpm"' node_modules/.modules.yaml; then
@@ -37,10 +38,8 @@ if [[ $mode == dev ]]; then
   TALOS_SETTINGS_SOURCE="$settingsSource" node talos/prepare.cjs "$@"
   node -e 'require("./talos/preferences.cjs").seedDevSettings(...process.argv.slice(1))' \
     "$settingsSource" "$TALOS_HOME/userdata"
-  if [[ ! -e "$TALOS_HOME/userdata/statev2.sqlite" && ! -e "$TALOS_HOME/userdata/state.sqlite" ]]; then
-    cp talos/seed-dev.ts.template apps/server/scripts/seed-dev.ts
-    node apps/server/scripts/seed-dev.ts --log-level warn
-  fi
+  prepare_profiles
+  seed_profiles
 elif [[ -n ${buildKey:-} ]]; then
   cache="$HOME/Library/Caches/TalosDev/$(printf '%s' "$common" | shasum -a 256 | cut -c1-16)"
   # Publish complete entries only. APFS clones keep editable worktrees independent.
@@ -75,7 +74,6 @@ elif [[ -n ${buildKey:-} ]]; then
   )
   (
     trap 'wait' EXIT
-    seed=
     if [[ ${incremental:-} != 1 ]]; then
       # Fresh checkout timestamps make Cargo recompile identical sources.
       (
@@ -116,11 +114,9 @@ elif [[ -n ${buildKey:-} ]]; then
     launcher=$!
     node -e 'require("./talos/preferences.cjs").seedDevSettings(...process.argv.slice(1))' \
       "$settingsSource" "$TALOS_HOME/userdata"
-    if [[ ! -e "$TALOS_HOME/userdata/statev2.sqlite" && ! -e "$TALOS_HOME/userdata/state.sqlite" ]]; then
-      cp talos/seed-dev.ts.template apps/server/scripts/seed-dev.ts
-      node apps/server/scripts/seed-dev.ts --log-level warn &
-      seed=$!
-    fi
+    prepare_profiles
+    seed_profiles &
+    seed=$!
     if [[ ${incremental:-} == 1 ]]; then
       printf '%s\0' apps/desktop/src/preview/AnnotationStyles.generated.ts >> "$snapshot/changes"
       GIT_INDEX_FILE="$dev/prepared.index" git --literal-pathspecs -c core.compression=0 add \
@@ -132,11 +128,12 @@ elif [[ -n ${buildKey:-} ]]; then
     wait "$server"
     wait "$desktop"
     wait "$launcher"
-    if [[ -n $seed ]]; then wait "$seed"; fi
+    wait "$seed"
   )
   echo "$buildKey" > "$dev/ready"
 fi
 if [[ $prepareOnly == 1 ]]; then exit 0; fi
+if [[ -d "$studio" ]]; then start_studio; fi
 rm -f "$dev/preparing" apps/server/node_modules/.talos-server-resolutions
 node talos/watch-dev.cjs "$root" "$mode" &
 watcher=$!
