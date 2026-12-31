@@ -755,6 +755,7 @@ Step "Setting up the`,
       "detail={t3Platform().appVersion()}",
       'detail={"Talos " + t3Platform().appVersion() + " · ' + upstreamLabel + '"}',
     );
+  text = require("./browser-checks.cjs")(file, text);
   text = privacy.transform(file, text);
   text = require("./project-config.cjs")(file, text);
   text = require("./script-terminal.cjs")(file, text);
