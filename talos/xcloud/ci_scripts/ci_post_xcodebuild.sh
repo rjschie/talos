@@ -34,16 +34,13 @@ git sparse-checkout set --no-cone '/*' '!/.repos/'
 git checkout -q --detach "$CI_COMMIT"
 git remote remove origin
 export RUNNER_TEMP="$work" RUSTUP_TOOLCHAIN=1.95.0
-export PATH="$work/node/bin:$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
-brew install rustup jq gh
+export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
+brew install mise rustup jq gh
 export PATH="$(brew --prefix rustup)/bin:$PATH"
 rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-mkdir "$work/node"
-archive=node-v26.15.1-darwin-arm64.tar.gz
-curl -fsSL "https://nodejs.org/dist/v26.15.1/$archive" -o "$work/$archive"
-echo "61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515  $work/$archive" | shasum -a 256 -c -
-tar -xzf "$work/$archive" -C "$work/node" --strip-components=1
-npm install --prefix "$work/node" -g "$(node -p 'require("./package.json").packageManager')"
+mise trust mise.toml
+mise install --locked
+PATH=$(MISE_ACTIVATE_AGGRESSIVE=1 mise exec --locked -- printenv PATH)
 
 source talos/package-mac.sh
 GH_TOKEN="$token" bash talos/xcloud/fetch-bundle.sh &

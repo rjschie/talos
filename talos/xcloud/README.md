@@ -1,5 +1,7 @@
 # Cloud releases
 
+Both workflows use mise to install Node and pnpm from the root `mise.lock`. When `engines.node` or `packageManager` changes in `package.json`, run `mise lock --platform macos-arm64` at the repository root. Review the download URLs and checksums, then commit the updated lockfile with the version change.
+
 Push a new stable vX.Y.Z tag on a first-parent main commit. Package Talos runs for the tag. The sync workflow dispatches it explicitly because pushes with GitHub's workflow token do not start other workflows.
 
 Keep TalosMacRelease configured for branch changes with prefix `talos-cloud-mac-` only. Restrict push access to trusted release maintainers. Disable pull request builds. Select `talos/xcloud/Talos.xcodeproj`, the TalosMac scheme and Build for any Mac. Both schemes use the same post-build hook. Maintain the redacted variables `TALOS_P12_BASE64`, `TALOS_P12_PASSWORD`, `TALOS_NOTARY_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, and `GITHUB_RELEASE_TOKEN` with Contents write on rjschie/talos. The previous name `TALOS_DRAFT_TOKEN` works until rotation.

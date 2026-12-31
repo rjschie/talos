@@ -13,8 +13,8 @@ unset TALOS_P12_BASE64 TALOS_P12_PASSWORD GITHUB_RELEASE_TOKEN TALOS_DRAFT_TOKEN
 work=$(mktemp -d)
 trap 'security delete-keychain "$work/ios.keychain-db" 2>/dev/null || true; rm -rf "$work"' EXIT
 export GH_REPO=rjschie/talos
-export PATH="$work/node/bin:/opt/homebrew/bin:$PATH"
-brew install jq gh cocoapods
+export PATH="/opt/homebrew/bin:$PATH"
+brew install mise jq gh cocoapods
 gh_api() { GH_TOKEN="$token" gh "$@"; }
 draft() {
   gh_api release view "$CI_BRANCH" --json isDraft,targetCommitish,body |
@@ -25,12 +25,9 @@ export TALOS_APPLE_TEAM_ID
 TALOS_APPLE_TEAM_ID=$(jq -er '.team | select(test("^[A-Z0-9]{10}$"))' <<<"$request")
 version=$(jq -er .version <<<"$request")
 [[ $(jq -r .mode <<<"$request") == "$mode" ]]
-mkdir "$work/node"
-archive=node-v26.15.1-darwin-arm64.tar.gz
-curl -fsSL --retry 3 "https://nodejs.org/dist/v26.15.1/$archive" -o "$work/$archive"
-echo "61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515  $work/$archive" | shasum -a 256 -c -
-tar -xzf "$work/$archive" -C "$work/node" --strip-components=1
-npm install --prefix "$work/node" -g "$(node -p 'require("./package.json").packageManager')"
+mise trust mise.toml
+mise install --locked
+PATH=$(MISE_ACTIVATE_AGGRESSIVE=1 mise exec --locked -- printenv PATH)
 # Homebrew isolates CocoaPods' xcodeproj gem from the system Ruby.
 export PATH="$(brew --prefix ruby)/bin:$PATH"
 export GEM_PATH="$(brew --prefix cocoapods)/libexec:$(gem env gempath)"
