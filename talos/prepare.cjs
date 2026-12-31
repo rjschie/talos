@@ -47,7 +47,13 @@ assert.ok(
   process.env.GITHUB_ACTIONS === "true" || git("remote") === "",
   "Refusing to change a connected checkout",
 );
-const [tag] = fs.readFileSync("talos/upstream", "utf8").split(" ");
+// The disposable Dev snapshot has no tags. Read them from its source checkout.
+const [upstream] = fs.readFileSync("talos/upstream", "utf8").split(" ");
+const source = fs.existsSync(".talos-dev") ? "../../.." : ".";
+const tag =
+  git("-C", source, "tag", "--merged", "HEAD", "--sort=-version:refname")
+    .split("\n")
+    .find((name) => /^v\d+\.\d+\.\d+$/.test(name)) ?? upstream;
 assert.match(tag, /^v\d+\.\d+\.\d+$/);
 execFileSync(process.execPath, [".github/scripts/set-release-version.cjs", tag.slice(1)]);
 apply(process.cwd(), git("ls-files", "-z", "--", ...roots).split("\0"));

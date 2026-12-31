@@ -160,12 +160,13 @@ function mergeShortcuts(local, incoming) {
   return [...additions, ...local.filter((rule) => !replaced.has(rule.command))];
 }
 
-function importPreferences(source, data, projects = []) {
+function importSettings(source, data, projects, dev) {
   for (const [name, schema, keys, defaults] of documents) {
     const from = path.join(source, name);
     const to = path.join(data, name);
+    if (dev && regularFile(to)) continue;
     const raw = read(from);
-    if (raw === undefined && (schema !== ServerSettings || !projects.length)) continue;
+    if (raw === undefined && (schema !== ServerSettings || (!dev && !projects.length))) continue;
     const document = fromLenientJson(SparseServerSettings);
     const settings = (text, file) => {
       const doc = decode(document, text, file);
@@ -185,11 +186,46 @@ function importPreferences(source, data, projects = []) {
       if (Object.hasOwn(incoming, key) && !protectedKeys.has(key.replace(/SetAt$/, "")))
         values[key] = decode(schema.fields[key], incoming[key], from);
     }
-    if (schema === ServerSettings) importActions(incoming, values, projects, from);
+    if (schema === ServerSettings) {
+      if (dev) {
+        values.defaultTheme = "grove";
+        values.defaultThemeSetAt = new Date().toISOString();
+      } else importActions(incoming, values, projects, from);
+    }
     if (doc !== values) doc.settings = values;
     write(to, doc);
   }
+}
 
+// These booleans and enums are embedded in the local mobile Dev bundle.
+function mobileDevSettings(source) {
+  const file = path.join(source, "client-settings.json");
+  const doc = decode(fromLenientJson(SparseServerSettings), read(file) ?? "{}", file);
+  const values = doc.settings ?? doc;
+  const settings = {};
+  for (const key of [
+    "notificationsOnlyWhenNeeded",
+    "usageLimitsShowUsed",
+    "followUpBehavior",
+    "toolCallVisibility",
+    "openThreadsAtLastUserMessage",
+    "sidebarProjectGroupingMode",
+    "wordWrap",
+  ]) {
+    if (!Object.hasOwn(values, key)) continue;
+    const name =
+      { sidebarProjectGroupingMode: "projectGroupingMode", wordWrap: "codeWordBreak" }[key] ?? key;
+    settings[name] = decode(ClientSettingsSchema.fields[key], values[key], file);
+  }
+  return settings;
+}
+
+function seedDevSettings(source, data) {
+  importSettings(source, data, [], true);
+}
+
+function importPreferences(source, data, projects = []) {
+  importSettings(source, data, projects, false);
   const from = path.join(source, "keybindings.json");
   const raw = read(from);
   if (raw === undefined) return;
@@ -215,4 +251,4 @@ function importPreferences(source, data, projects = []) {
   fs.writeFileSync(target, [...new Set([...applied, ...ids])].join("\n") + "\n", { mode: 0o600 });
 }
 
-module.exports = { importPreferences, manualScripts, files };
+module.exports = { mobileDevSettings, seedDevSettings, importPreferences, manualScripts, files };

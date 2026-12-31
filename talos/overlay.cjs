@@ -32,8 +32,22 @@ const roots = [
 ];
 const sources =
   /\.(?:[cm]?[jt]sx?|json|html|webmanifest|swift|kt|xml|plist|pbxproj|nsh|sh|ps1|entitlements|kts)$/;
-function mobileConfig(source) {
+function mobileSeed(theme) {
+  const source =
+    process.env.TALOS_SETTINGS_SOURCE ??
+    path.join(
+      process.env.TALOS_HOME ?? path.join(require("node:os").homedir(), ".talos"),
+      "userdata",
+    );
+  return JSON.stringify({ ...theme, ...require("./preferences.cjs").mobileDevSettings(source) });
+}
+
+function mobileConfig(source, version) {
   return source
+    .replace(
+      /repoEnv.T3CODE_MOBILE_VERSION \?\? "[\d.]+"/,
+      `repoEnv.T3CODE_MOBILE_VERSION ?? "${version}"`,
+    )
     .replace(/    relyingParty: "clerk.t3.codes",\n/g, "")
     .replace(/(?:\/\/ Copied thread links.*\n)?const HOSTED_APP_HOST = "app.t3.codes";\n/, "")
     .replace(
@@ -71,7 +85,7 @@ function mobileConfig(source) {
     );
 }
 
-function transform(file, source) {
+function transform(file, source, version = upstreamTag.slice(1)) {
   const { name, id, home, port, command, repository } = product;
   // Keep protocol identifiers, workspace imports and the bundled t3 executable.
   let text = links
@@ -488,7 +502,22 @@ Step "Setting up the`,
   if (file.startsWith("scripts/")) text = text.replaceAll("T3CodeDev", name + "Dev");
   if (file === "scripts/build-desktop-artifact.ts")
     text = text.replace('"scripts/sign-macos.ts"', '"talos/sign-macos.mjs"');
-  if (file === "apps/mobile/app.config.ts") text = mobileConfig(text);
+  if (file === "apps/mobile/app.config.ts") text = mobileConfig(text, version);
+  if (file === "apps/mobile-nitro/ios/ReactNitro.xcodeproj/project.pbxproj")
+    text = text.replace(/MARKETING_VERSION = [\d.]+;/g, `MARKETING_VERSION = ${version};`);
+  if (file === "apps/mobile-nitro/android/app/build.gradle.kts")
+    text = text.replace(/(nitroVersionName"\).orNull \?: )"[\d.]+"/, `$1"${version}"`);
+  if (devBuild && file === "apps/mobile/src/persistence/mobile-preferences.ts")
+    text = text.replace(
+      "parsed === null ? {} : sanitizePreferences(parsed)",
+      () => `sanitizePreferences({ ...${mobileSeed({ themeId: "grove" })}, ...parsed })`,
+    );
+  if (devBuild && file === "apps/mobile-nitro/src/state/preferences.ts")
+    text = text.replace(
+      "raw === undefined ? DEFAULT_PREFERENCES : decodePreferences(raw)",
+      () =>
+        `decodePreferences(raw ?? ${JSON.stringify(mobileSeed({ lightThemeId: "grove", darkThemeId: "grove" }))})`,
+    );
   if (devBuild && file === "apps/desktop/src/window/DesktopWindow.ts") {
     text = text.replace(
       '    if (environment.isDevelopment) {\n      window.webContents.openDevTools({ mode: "detach" });\n    }\n',
@@ -577,6 +606,7 @@ Step "Setting up the`,
 
 function apply(dir, files) {
   const read = (file) => fs.readFileSync(path.join(dir, file), "utf8");
+  const version = JSON.parse(read("apps/web/package.json")).version;
   const expect = (file, value) =>
     assert.ok(read(file).includes(value), file + ": missing " + value);
   for (const file of files) {
@@ -585,7 +615,7 @@ function apply(dir, files) {
     const target = path.join(dir, file);
     if (!fs.lstatSync(target).isFile()) continue;
     const original = read(file);
-    const updated = transform(file, original);
+    const updated = transform(file, original, version);
     assert.doesNotMatch(
       updated,
       /\bt3code(?:-dev|-preview)?:\/\//i,
@@ -697,6 +727,7 @@ function apply(dir, files) {
   expect("apps/desktop/src/app/DesktopStatePaths.ts", product.home);
   expect("apps/desktop/src/app/DesktopUserData.ts", "talos-v2");
   expect("apps/desktop/src/app/DesktopEnvironment.ts", product.id);
+  expect("apps/mobile/app.config.ts", `repoEnv.T3CODE_MOBILE_VERSION ?? "${version}"`);
   expect("apps/mobile/app.config.ts", 'scheme: "talos"');
   expect("apps/mobile/app.config.ts", product.id);
   expect("apps/mobile/app.config.ts", "https://talos-ota.rjschie.workers.dev/ios");
