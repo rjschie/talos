@@ -58,8 +58,21 @@ assert.match(tag, /^v\d+\.\d+\.\d+$/);
 execFileSync(process.execPath, [".github/scripts/set-release-version.cjs", tag.slice(1)]);
 apply(process.cwd(), git("ls-files", "-z", "--", ...roots).split("\0"));
 const mode = process.argv[2];
-assert.ok([undefined, "--desktop", "--mobile", "--packaging"].includes(mode));
-if (mode === "--mobile") {
+assert.ok([undefined, "--web", "--desktop", "--mobile", "--packaging"].includes(mode));
+if (mode === "--web") {
+  assert.ok(fs.existsSync(".talos-dev"));
+  // Browser checks can run without the optional Rust process monitor.
+  const runner = "scripts/dev-runner.ts";
+  const source = fs.readFileSync(runner, "utf8");
+  const guard =
+    /input.mode !== "dev:web"(?=\) \{\s+const crate = path.join\(repoRoot, "native\/resource-monitor")/;
+  assert.match(source, guard);
+  fs.writeFileSync(
+    runner,
+    source.replace(guard, 'input.mode !== "dev:web" && input.mode !== "dev"'),
+  );
+  catalogs("web");
+} else if (mode === "--mobile") {
   catalogs("mobile");
 } else if (mode !== "--packaging") {
   for (const app of mode === "--desktop" ? ["desktop", "web"] : ["desktop", "mobile", "web"]) {

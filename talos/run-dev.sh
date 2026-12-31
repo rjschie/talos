@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
+case "${1:-}" in
+  "") mode=dev:desktop ;;
+  --web) mode=dev ;;
+  *) echo "Usage: bash talos/run-dev.sh [--web]" >&2; exit 2 ;;
+esac
 source "$(dirname "$0")/dev-snapshot.sh" dev
 key=$(printf '%s' "$root" | shasum -a 256 | cut -c1-16)
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -17,7 +22,7 @@ mkdir -p "$TALOS_HOME/userdata"
 touch "$TALOS_HOME/userdata/cli-command-first-launch"
 echo "Talos Dev profile: $TALOS_HOME"
 CI=true pnpm_config_strict_peer_dependencies=false pnpm install --frozen-lockfile
-TALOS_SETTINGS_SOURCE="$settingsSource" node talos/prepare.cjs
+TALOS_SETTINGS_SOURCE="$settingsSource" node talos/prepare.cjs "$@"
 node -e 'require("./talos/preferences.cjs").seedDevSettings(...process.argv.slice(1))' \
   "$settingsSource" "$TALOS_HOME/userdata"
 if [[ ! -e "$TALOS_HOME/userdata/statev2.sqlite" && ! -e "$TALOS_HOME/userdata/state.sqlite" ]]; then
@@ -26,4 +31,4 @@ if [[ ! -e "$TALOS_HOME/userdata/statev2.sqlite" && ! -e "$TALOS_HOME/userdata/s
 fi
 node talos/watch-dev.cjs "$root" &
 watcher=$!
-node scripts/dev-runner.ts dev:desktop --home-dir "$TALOS_HOME" --no-seed
+node scripts/dev-runner.ts "$mode" --home-dir "$TALOS_HOME" --no-seed

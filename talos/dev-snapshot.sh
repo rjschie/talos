@@ -40,12 +40,14 @@ fi
 echo "Preparing Talos Dev from $root"
 snapshot=$(cd "$(mktemp -d)" && pwd -P)
 git init -q --separate-git-dir="$snapshot/git" "$build"
+# Reuse unchanged blobs. Git writes new objects only in the temporary snapshot.
+git rev-parse --path-format=absolute --git-path objects > "$snapshot/git/objects/info/alternates"
 git -C "$build" clean -fdx -e node_modules/ -e target/ -e .talos-dev -q
 git ls-files -co --exclude-standard -z -- . ':!.repos' ':!.talos' |
   git --git-dir="$snapshot/git" --work-tree="$root" update-index --add --remove -z --stdin
 cd "$build"
 export GIT_CEILING_DIRECTORIES="$dev"
-git checkout-index -af
+git checkout-index -afu
 git -c user.name=Talos -c user.email=dev@localhost -c commit.gpgSign=false \
   -c core.hooksPath=/dev/null commit -qm snapshot --allow-empty
 export PATH="$build/node_modules/.bin:$PATH"
