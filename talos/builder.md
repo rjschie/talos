@@ -23,7 +23,7 @@ Install CocoaPods and the Ruby xcodeproj gem. Check that the team owns `com.rjsc
 
 Each verified archive and IPA stays in `TalosRelease/ios/build<number>`. Preserve the matching dSYMs before deleting a build.
 
-Export `TALOS_APPLE_TEAM_ID` and [build a candidate](README.md#build-an-internal-testflight-candidate). Set `out` to the printed directory. Use the version and build number you passed to the build script.
+Export `TALOS_APPLE_TEAM_ID` and run `bash talos/testflight.sh <version> <build-number>` from the committed revision. Choose a build number higher than the last upload. Set `out` to the printed directory. Use the version and build number you passed to the build script.
 
 ```sh
 out="$HOME/Library/Application Support/TalosRelease/ios/build3"
@@ -40,7 +40,9 @@ In App Store Connect, open Talos under TestFlight. Wait for processing to finish
 
 ## Check push delivery
 
-Follow [private iPhone notifications](README.md#private-iphone-notifications) to restore a Worker or provision a host. Transfer each host's own secret through a secure channel. Preserve the other hosts' entries when replacing HOST_KEYS.
+In `talos/push`, run `node check.mjs`. Set the Worker secrets `APNS_TEAM_ID`, `APNS_KEY_ID` and `APNS_PRIVATE_KEY` with `wrangler secret put`. Use the production Apple push key in PEM format for `com.rjschie.talos`.
+
+Give each host a separate 32-byte random hex key. Set `HOST_KEYS` to the JSON array of approved keys and run `wrangler deploy`. Removing a key revokes that host. On each host, store the Worker HTTPS URL and its key on separate lines in the owner-only file below. Keep keys out of builds and backups.
 
 To check a provisioned Mac without sending an alert, run this in Bash. Confirm the URL in the first line belongs to your Worker before sending the key. The Worker rejects an unknown key with 401. A valid key reaches payload validation and returns 400 for an empty object.
 

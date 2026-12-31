@@ -138,4 +138,4 @@ if [[ -d "$studio" ]]; then start_studio; fi
 rm -f "$dev/preparing" apps/server/node_modules/.talos-server-resolutions
 node talos/watch-dev.cjs "$root" "$mode" &
 watcher=$!
-node scripts/dev-runner.ts "$mode" --home-dir "$TALOS_HOME" --no-seed
+TALOS_DEV_SESSION="$snapshot" node scripts/dev-runner.ts "$mode" --home-dir "$TALOS_HOME" --no-seed

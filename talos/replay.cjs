@@ -74,18 +74,20 @@ try {
     const [tag, sha] = line.split(" ");
     if (git("tag", "-l", tag))
       assert.equal(git("rev-parse", tag + "^{commit}"), sha, "Moved tag " + tag);
-    return { tag, sha };
+    git("read-tree", sha);
+    execFileSync("bash", ["talos/sync/keep-community-files.sh", staged], { env });
+    return { tag, sha, tree: git("write-tree") };
   });
   const current = commit(staged);
-  const latest = releases.at(-1).sha;
+  const latest = releases.at(-1).tree;
   // Transplant the current fork onto the oldest release, keeping each release's own workflows.
-  let fork = commit(merge(archive(latest), archive(releases[0].sha), current, "seed"));
+  let fork = commit(merge(archive(latest), archive(releases[0].tree), current, "seed"));
   for (const [i, { tag, sha }] of releases.entries()) {
     if (i) {
       const previous = releases[i - 1];
       git("merge-base", "--is-ancestor", previous.sha, sha);
       assert.notEqual(previous.sha, sha);
-      fork = archive(merge(previous.sha, fork, sha, tag));
+      fork = archive(merge(previous.tree, fork, releases[i].tree, tag));
       assert.equal(git("diff", "--name-only", current, fork, "--", ".github/workflows"), "");
       console.log(previous.tag + " -> " + tag + ": 0 conflicts");
     }

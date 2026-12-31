@@ -1,0 +1,16 @@
+name: Security vulnerability
+description: Report a security issue in Talos.
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Omit secrets, private data and working exploits.
+  - type: textarea
+    attributes:
+      label: Impact
+      description: What access does someone need, and what can they do beyond that access?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Affected version and platform
+      description: Include a minimal example with test data if safe to share.

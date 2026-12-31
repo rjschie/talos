@@ -1,29 +1,15 @@
 # Talos
 
-Talos is a desktop app for coding agents. Run agents on your computer and follow their work from another device over Tailscale.
+Talos runs coding agents on your computer. Work on a project from the desktop, then follow the same conversation and review changes from another device over Tailscale.
 
-Talos is an independent fork of [T3 Code](https://github.com/pingdotgg/t3code), unaffiliated with T3 Tools, Inc. The two apps can run side by side. Talos uses its own profile in `~/.talos`, device pairings, and update feed.
+[Download Talos](https://github.com/rjschie/talos/releases/latest) for macOS on Apple silicon, Windows x64 or Linux x64. The Windows installer is unsigned. The iPhone app is in private TestFlight testing.
 
-## Install Talos
+For a headless server, use `install.sh` or `install.ps1` from the release. Linux servers also support ARM64.
 
-Find published builds and checksums on [Talos Releases](https://github.com/rjschie/talos/releases).
+## Moving from T3 Code
 
-| System                 | Desktop download           |
-| ---------------------- | -------------------------- |
-| macOS on Apple silicon | Signed and notarized DMG   |
-| Windows x64            | Unsigned EXE installer     |
-| Linux x64              | AppImage or Debian package |
+Talos is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code) with no affiliation to T3 Tools, Inc. You can run both apps side by side. Talos keeps its data in `~/.talos` and has its own device pairings and updates.
 
-For the `talos` command, use `install.sh` or `install.ps1` from a Talos release. Server builds support Apple silicon, Windows x64, and Linux x64 and ARM64. The upstream install commands install T3 Code.
+Finish active runs and quit T3 Code. In Talos, choose **Import from T3 Code** on the welcome screen or in **Settings → About**. Talos backs up your profile and adds missing threads and attachments. Review imported project actions before running them. Imported schedules start paused.
 
-The iPhone app is in private TestFlight testing.
-
-## Bring your history over
-
-Choose **Import from T3 Code** on the welcome screen or in **Settings → About**. Talos backs up your profile, matches projects by workspace path and adds missing threads with their attachments. Existing Talos threads, settings and pairings stay intact. Imported schedules start paused.
-
-Read the [import instructions](../talos/README.md#import-t3-history) before starting. For local builds, follow [Building Talos](../talos/README.md).
-
-## License
-
-The source code is available under the [MIT license](../LICENSE). The [upstream trademark policy](../TRADEMARK.md) applies to inherited assets.
+[Contribute](../CONTRIBUTING.md) · [Report a vulnerability](../SECURITY.md) · [MIT license](../LICENSE) · [Upstream trademarks](../TRADEMARK.md)

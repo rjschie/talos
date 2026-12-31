@@ -1,8 +1,5 @@
-# Security policy
+# Talos security policy
 
-Report security vulnerabilities affecting T3 Code or T3 Tools-operated infrastructure to
-[security@t3.codes](mailto:security@t3.codes). Please do not disclose them publicly until we have had
-a reasonable opportunity to investigate and remediate them.
+[Open a security issue](https://github.com/rjschie/talos/issues/new?template=security.yml). Issues are public. Describe the impact and affected version. Leave out secrets, private data and working exploits.
 
-See the [full security policy](https://t3.codes/security-policy) for reporting details, scope,
-and safe harbor terms for good-faith research.
+See [Talos security boundaries](../SECURITY.md) for what to include.

@@ -20,4 +20,8 @@ Keep the GitHub environment `talos-signing` restricted to main. Its `APPLE_API_K
 
 Native TestFlight builds use the stable tag as their marketing version. Compatible OTA updates keep the installed version. For manual recovery, run the iOS workflow in `check` mode with the stable tag to calculate the Linux fingerprint and digest for that version. A check without a tag uses the current baseline version.
 
-Run Talos iOS updates on main in `verify` mode to rehearse. The `ship` branch only comes from a stable release with a changed fingerprint. Never publish the temporary draft. GitHub removes the branch and draft after reading the result. After a failed run, check [recovery](../README.md#publish-ios-updates) before deleting either.
+Run Talos iOS updates on main in `verify` mode to rehearse. The `ship` branch only comes from a stable release with a changed fingerprint. Never publish the temporary draft. GitHub removes the branch and draft after reading the result. After a failed run, check TestFlight before retrying. Apple may already have the build.
+
+Recover the runtime and build number from the draft's `ios.json` and the Linux fingerprint and digest from the `native-request` artifact. Verify the commit and testing group before updating `baseline.json` on `talos-ios-state`. Never reuse an uploaded build number.
+
+For an OTA rollback, run `rollback` to return clients to the embedded app. This pauses automatic updates. Use `republish` with a known good first-parent commit to resume.

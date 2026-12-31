@@ -541,11 +541,29 @@ Step "Setting up the`,
       () =>
         `decodePreferences(raw ?? ${JSON.stringify(mobileSeed({ lightThemeId: "grove", darkThemeId: "grove" }))})`,
     );
-  if (devBuild && file === "scripts/dev-runner.ts")
-    text = text.replace(
-      'input.mode !== "dev:server" &&',
-      'input.mode !== "dev:desktop" && input.mode !== "dev:server" &&',
-    );
+  if (devBuild && file === "scripts/dev-runner.ts") {
+    const wait = "Effect.raceFirst(enforceDevMemoryLimit(memoryLimitBytes)),";
+    assert.ok(text.includes(wait), file);
+    text = text
+      .replace("import * as Schema", 'import * as Stream from "effect/Stream";\nimport * as Schema')
+      .replace(
+        'input.mode !== "dev:server" &&',
+        'input.mode !== "dev:desktop" && input.mode !== "dev:server" &&',
+      )
+      .replace(
+        wait,
+        `$&
+    Effect.raceFirst(
+      input.mode === "dev:desktop" && env.TALOS_DEV_SESSION
+        ? (yield* FileSystem.FileSystem).watch(env.TALOS_DEV_SESSION).pipe(
+            Stream.filter((event) => event.path === "quit"),
+            Stream.runHead,
+            Effect.as(0),
+          )
+        : Effect.never,
+    ),`,
+      );
+  }
   if (devBuild && file === "apps/desktop/src/backend/DesktopBackendConfiguration.ts") {
     const anchor = "        environment.backendEntryPath,";
     assert.ok(text.includes(anchor), file);
@@ -566,7 +584,17 @@ Step "Setting up the`,
   if (devBuild && file === "apps/desktop/scripts/dev-electron.mjs") {
     const restart = '  { directory: "../server/dist", files: new Set(["bin.mjs"]) },';
     assert.ok(text.includes(restart), file);
-    text = text.replace(restart, "");
+    const exit = "const exitedAbnormally = signal !== null || code !== 0;";
+    assert.ok(text.includes(exit), file);
+    // Only the runner owns the whole process group, including Vite.
+    text = text.replace(restart, "").replace(
+      exit,
+      `$&
+    if (!exitedAbnormally && !shuttingDown && !expectedExits.has(app)) {
+      const session = process.env.TALOS_DEV_SESSION;
+      if (session) NodeFS.writeFileSync(NodePath.join(session, "quit"), "");
+    }`,
+    );
   }
   if (devBuild && file === "apps/desktop/src/app/DesktopApp.ts") {
     const anchor = "yield* Effect.forkScoped(restartOnFeatureFlagChange(primaryBackend));";

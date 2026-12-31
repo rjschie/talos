@@ -67,6 +67,7 @@ jobs:
           exit 1
       - name: Merge and pin upstream
         id: merge
+        shell: bash
         env:
           TAG: ${{ steps.release.outputs.tag }}
           UPSTREAM: https://github.com/pingdotgg/t3code.git
@@ -85,7 +86,12 @@ jobs:
           if git merge-base --is-ancestor "$incoming" HEAD; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git merge --no-ff --no-commit "$incoming"
+          git merge --no-ff --no-commit "$incoming" || {
+            [[ $? == 1 && -n $(git ls-files -u) ]] || exit 1
+          }
+          git show HEAD:talos/sync/keep-community-files.sh | bash -s -- HEAD
+          # Any unresolved path outside the community files still blocks the sync.
+          git write-tree >/dev/null
           git diff --cached --no-renames --diff-filter=A --name-only -z HEAD -- .github/workflows |
             while IFS= read -r -d '' workflow; do
               git mv -- "$workflow" talos/upstream-workflows/
