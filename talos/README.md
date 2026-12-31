@@ -2,13 +2,23 @@
 
 On macOS, install mise. From the repository root, run `mise install "node@$(plutil -extract engines.node raw package.json)" "$(plutil -extract packageManager raw package.json)"`. The launchers use the pinned Node and pnpm versions without changing your global defaults.
 
-Choose **Run Talos** in the project scripts menu or run `bash talos/run-mac.sh`. It builds the current commit in `~/Library/Caches/TalosDesktop/<commit>` and reuses that build on later launches. Uncommitted edits stay out of the build. Quit Talos before deleting old build directories. Your profile lives separately in `~/.talos` by default.
+To launch the current commit locally, run `bash talos/run-mac.sh`. It builds the current commit in `~/Library/Caches/TalosDesktop/<commit>` and reuses that build on later launches. Uncommitted edits stay out of the build. Quit Talos before deleting old build directories. Your profile lives separately in `~/.talos` by default.
 
 For local development on macOS, choose **Run Talos Dev** or run `bash talos/run-dev.sh`. Keep editing the original worktree. The launcher snapshots tracked and nonignored files except `.repos` and `.talos` into `.talos/dev/build/` and applies the overlay there. Each worktree gets its own profile under `.talos/dev/profile/`. Removing the worktree deletes both directories, including its Dev threads and sample projects. The dev runner prints its ports. No production history or pairings are copied.
 
 New Dev profiles start with Atlas, Orchard and Lantern under the profile's `dev/` folder. They have two ready threads, 15 settled and five archived. The launcher imports sample conversations offline, with 2 to 12 turns per thread. It skips existing databases, so edits and deletions survive restarts.
 
 The launcher watches `src` in web, desktop, server and shared packages. The web renderer supports hot reload. Restart the script after changing dependencies, build configuration, translations or files under `talos/`. Stop it before switching branches or removing a worktree. Changes inside the build directory are discarded on launch.
+
+## Run Talos Dev on an iPhone
+
+Choose **Run Talos Dev iOS** in the worktree's project scripts or run `bash talos/run-dev-ios.sh`. Pair your iPhone in Xcode, enable Developer Mode and keep it unlocked for launch. Use the same LAN as the Mac and allow Local Network access. Install CocoaPods, the Ruby xcodeproj gem and jq. Sign in to the Talos team in Xcode with an Apple Development certificate. Set `TALOS_APPLE_TEAM_ID` to override the certificate's team or `TALOS_IOS_DEVICE` to pick a paired iPhone by UDID.
+
+The script snapshots local edits in `.talos/ios/build`, installs Talos Dev alongside TestFlight and opens it against this worktree's Metro server. Keep the script running while editing `apps/mobile/src` or shared package sources. Run **Run Talos Dev** separately if you need a local desktop server to pair with.
+
+Restart after changing native code, dependencies, translations or the overlay. The launcher reuses the installed app when the native fingerprint matches. To force a fresh build, remove the phone's UDID file in `~/Library/Caches/TalosDevIOS/`. Xcode writes its log to `.talos/ios/build.log`.
+
+## Build from a committed revision
 
 The tracked app sources follow upstream. Running them directly starts T3 Code. Build Talos from a clean local copy of a committed revision. From the repository root, run
 

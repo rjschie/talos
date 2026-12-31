@@ -5,12 +5,12 @@ const { transform, sources } = require("./overlay.cjs");
 
 const root = process.argv[2];
 if (!root || !fs.existsSync(".talos-dev") || fs.realpathSync(root) === process.cwd()) {
-  throw new Error("Run via talos/run-dev.sh in a disposable Dev copy");
+  throw new Error("Run via a Talos Dev launcher in a disposable Dev copy");
 }
 const dirs = [
-  "apps/web/src",
-  "apps/desktop/src",
-  "apps/server/src",
+  ...(process.argv[3] === "ios"
+    ? ["apps/mobile/src"]
+    : ["apps/web/src", "apps/desktop/src", "apps/server/src"]),
   ...fs.readdirSync(path.join(root, "packages")).map((name) => "packages/" + name + "/src"),
 ].filter((dir) => fs.existsSync(path.join(root, dir)));
 const git = (...args) =>
