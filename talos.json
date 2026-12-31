@@ -3,7 +3,7 @@
   "iconPath": "assets/dev/blueprint-web-apple-touch-180.png",
   "scripts": [
     {
-      "name": "Run Talos Dev",
+      "name": "Dev App",
       "command": "bash talos/run-dev.sh",
       "icon": "play",
       "stopOnSettle": true
@@ -15,7 +15,7 @@
       "stopOnSettle": true
     },
     {
-      "name": "Run Talos Dev iOS",
+      "name": "Dev iOS",
       "command": "bash talos/run-dev-ios.sh",
       "icon": "play",
       "stopOnSettle": true
