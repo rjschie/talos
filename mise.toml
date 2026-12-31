@@ -1,0 +1,3 @@
+[tools]
+node = "{{ read_json(path='package.json')['engines']['node'] }}"
+pnpm = "{{ read_json(path='package.json')['packageManager'] | split(pat='@') | last | split(pat='+') | first }}"

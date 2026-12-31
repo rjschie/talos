@@ -22,7 +22,8 @@ check_number() {
 }
 check_number
 if [[ ${CI_WORKFLOW:-} != TalosIOSRelease ]]; then
-  source talos/local-node.sh
+  export PATH="$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"
+  PATH=$(MISE_ACTIVATE_AGGRESSIVE=1 mise exec -- printenv PATH)
 fi
 if [[ -n ${CI_DERIVED_DATA_PATH:-} && ${CI_WORKFLOW:-} == TalosIOSRelease ]]; then
   # Source paths affect compiler cache keys. Each cloud build has its own Mac.

@@ -1,6 +1,6 @@
 # Building Talos
 
-On macOS, install mise. From the repository root, run `mise install "node@$(plutil -extract engines.node raw package.json)" "$(plutil -extract packageManager raw package.json)"`. The launchers use the pinned Node and pnpm versions without changing your global defaults.
+On macOS, install mise. Review [mise.toml](../mise.toml), then run `mise trust && mise install` from the repository root. The local launchers use mise to read Node from `engines.node` and pnpm from `packageManager` in `package.json` before switching to the build directory.
 
 To launch the current commit locally, run `bash talos/run-mac.sh`. It builds the current commit in `~/Library/Caches/TalosDesktop/<commit>` and reuses that build on later launches. Uncommitted edits stay out of the build. Quit Talos before deleting old build directories. Your profile lives separately in `~/.talos` by default.
 

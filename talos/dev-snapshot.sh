@@ -4,7 +4,8 @@ cd "$(dirname "$0")/.."
 root=$(pwd -P)
 dev="$root/.talos/$1"
 build="$dev/build"
-source talos/local-node.sh
+export PATH="$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"
+PATH=$(MISE_ACTIVATE_AGGRESSIVE=1 mise exec -- printenv PATH)
 for dir in "$root/.talos" "$dev" "$build"; do
   [[ ! -L "$dir" ]] || { echo "Refusing symlink: $dir" >&2; exit 1; }
 done

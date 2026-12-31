@@ -13,7 +13,8 @@ trap 'rm -f "$cache/run.lock"' EXIT
 
 unset VITE_DEV_SERVER_URL T3CODE_DESKTOP_USER_DATA_DIR T3CODE_CLI_PATH T3CODE_DESKTOP_HOST_SCOPE T3CODE_THREAD_ID ELECTRON_RUN_AS_NODE
 export TALOS_HOME="${TALOS_HOME:-$HOME/.talos}"
-source talos/local-node.sh
+export PATH="$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"
+PATH=$(MISE_ACTIVATE_AGGRESSIVE=1 mise exec -- printenv PATH)
 if [[ -n "$(git status --porcelain)" ]]; then
   echo "Run Talos uses committed files only. Local edits are excluded."
 fi
