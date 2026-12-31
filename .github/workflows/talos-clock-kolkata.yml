@@ -1,0 +1,16 @@
+name: Talos clock Kolkata
+on:
+  schedule:
+    # UTC+05:30 year-round. Same instant as the sync, different hour and minute fields.
+    - cron: "53 10 * * *"
+      timezone: Asia/Kolkata
+  push:
+    branches: [talos/investigate-sync-timing]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+jobs:
+  measure:
+    uses: ./.github/workflows/talos-clock-utc.yml

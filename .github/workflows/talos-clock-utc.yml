@@ -1,0 +1,35 @@
+name: Talos clock UTC
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  push:
+    branches: [talos/investigate-sync-timing]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  actions: read
+
+jobs:
+  measure:
+    if: github.repository == 'rjschie/talos'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Measure dispatch and runner delays
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          started=$(date -u +%s)
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          epoch=$(date -d "$created" +%s)
+          {
+            echo "Event: $GITHUB_EVENT_NAME. Run created: $created."
+            if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+              # GitHub gives us the cron expression but no intended date. Assume less than a day of lag.
+              slot=$(date -u -d "${created%%T*} 05:23" +%s)
+              if (( slot > epoch )); then slot=$((slot - 86400)); fi
+              echo "Latest matching slot: $(date -u -d "@$slot" -Is). Estimated delay: $((epoch - slot)) seconds."
+            fi
+            echo "Run creation to first step: $((started - epoch)) seconds."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
