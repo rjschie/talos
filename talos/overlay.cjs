@@ -535,6 +535,11 @@ Step "Setting up the`,
         '\n      if (hostname.toLowerCase().endsWith(".local")) return new Set(interfaces);',
     );
   }
+  // Let macOS choose the history gesture. Electron handles native swipes in DesktopWindow.
+  if (file === "apps/web/src/components/AppSidebarLayout.tsx")
+    text = text
+      .replace('import { HistorySwipeNavigation } from "./HistorySwipeNavigation";\n', "")
+      .replace("        {isElectron ? <HistorySwipeNavigation /> : null}\n", "");
   if (file === "apps/web/src/components/sidebar/SidebarChrome.tsx")
     text = text
       .replace('<T3Wordmark aria-label="T3"', "<T3Wordmark aria-hidden")
@@ -758,6 +763,10 @@ function apply(dir, files) {
   expect("packages/shared/src/cliRelease.ts", product.repository);
   expect("apps/web/src/components/T3Wordmark.tsx", 'viewBox="20 20 88 88"');
   expect("apps/web/src/components/sidebar/SidebarChrome.tsx", '{"Talos"}');
+  assert.doesNotMatch(
+    read("apps/web/src/components/AppSidebarLayout.tsx"),
+    /HistorySwipeNavigation/,
+  );
   expect("apps/mobile/src/components/T3Wordmark.tsx", 'accessibilityLabel="Talos"');
   for (const file of ["scripts/install.sh", "scripts/install.ps1"]) {
     assert.doesNotMatch(read(file), /npm install -g t3@|█|########## ########|~\\\.t3\)/);
