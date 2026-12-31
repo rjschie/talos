@@ -22,7 +22,7 @@
     },
     {
       "name": "Setup Worktree",
-      "command": "node scripts/setup-worktree.ts",
+      "command": "bash talos/setup-worktree.sh",
       "icon": "configure",
       "runOnWorktreeCreate": true
     }
