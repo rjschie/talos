@@ -1,5 +1,6 @@
 // Before the next large addition, split CLI installation, packaging and branding into separate modules.
 const links = require("./links/overlay.cjs");
+const wrapped = require("./wrapped.cjs");
 const privacy = require("./privacy.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -85,11 +86,11 @@ function mobileConfig(source, version) {
     );
 }
 
-function transform(file, source, version = upstreamTag.slice(1)) {
+function transform(file, source, version = upstreamTag.slice(1), hasWrapped = true) {
   const { name, id, home, port, command, repository } = product;
   // Keep protocol identifiers, workspace imports and the bundled t3 executable.
   let text = links
-    .threadLinks(file, source)
+    .threadLinks(file, hasWrapped ? wrapped(file, source) : source)
     .replaceAll("T3 Code", name)
     .replaceAll("t3code_home", "talos_home")
     .replaceAll("T3CODE://", "TALOS://")
@@ -543,6 +544,7 @@ Step "Setting up the`,
   if (file === "apps/web/src/components/sidebar/SidebarChrome.tsx")
     text = text
       .replace('<T3Wordmark aria-label="T3"', "<T3Wordmark aria-hidden")
+      .replace(/ +\{\/\* oxlint-disable-next-line t3code\/no-untranslated-copy -- product wordmark \*\/\}\n/, "")
       .replace('{"Code"}', `{"${name}"}`);
   if (file.endsWith("CompactBrandTitle.tsx"))
     text = text.replace('WORDMARK_SUFFIX = "Code"', 'WORDMARK_SUFFIX = "Talos"');
@@ -614,13 +616,16 @@ function apply(dir, files) {
   const version = JSON.parse(read("apps/web/package.json")).version;
   const expect = (file, value) =>
     assert.ok(read(file).includes(value), file + ": missing " + value);
+  const hasWrapped = read("apps/web/src/components/sidebar/SidebarChrome.tsx").includes(
+    "label={gt`Wrapped 2026`}",
+  );
   for (const file of files) {
     if (!sources.test(file) || /\/(?:vendor|deps|generated|third-party-licenses)\//.test(file))
       continue;
     const target = path.join(dir, file);
     if (!fs.lstatSync(target).isFile()) continue;
     const original = read(file);
-    const updated = transform(file, original, version);
+    const updated = transform(file, original, version, hasWrapped);
     assert.doesNotMatch(
       updated,
       /\bt3code(?:-dev|-preview)?:\/\//i,
@@ -763,6 +768,7 @@ function apply(dir, files) {
   expect("packages/shared/src/cliRelease.ts", product.repository);
   expect("apps/web/src/components/T3Wordmark.tsx", 'viewBox="20 20 88 88"');
   expect("apps/web/src/components/sidebar/SidebarChrome.tsx", '{"Talos"}');
+  if (hasWrapped) expect("apps/web/src/components/sidebar/SidebarChrome.tsx", "onContextMenu={handleWrappedMenu}");
   assert.doesNotMatch(
     read("apps/web/src/components/AppSidebarLayout.tsx"),
     /HistorySwipeNavigation/,
