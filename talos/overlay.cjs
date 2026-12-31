@@ -637,6 +637,18 @@ Step "Setting up the`,
         '\n      if (hostname.toLowerCase().endsWith(".local")) return new Set(interfaces);',
     );
   }
+  if (file === "apps/web/src/components/ChatView.tsx") {
+    const spacer =
+      "h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]";
+    assert.ok(text.includes(`className="${spacer}"`), file);
+    text = text.replace(
+      `className="${spacer}"`,
+      `className={cn(
+                        "${spacer}",
+                        !isDraftHeroState && showComposerContextStrip && "surface-glass",
+                      )}`,
+    );
+  }
   // Let macOS choose the history gesture. Electron handles native swipes in DesktopWindow.
   if (file === "apps/web/src/components/AppSidebarLayout.tsx")
     text = text
