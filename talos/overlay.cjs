@@ -650,6 +650,17 @@ Step "Setting up the`,
     );
   }
   if (file === "apps/web/src/components/ChatView.tsx") {
+    const toolbar = /className="relative z-0"(?=\s*>\s*\{showComposerContextStrip &&)/;
+    assert.match(text, toolbar);
+    text = text.replace(
+      toolbar,
+      `className={cn(
+                              "relative z-0",
+                              !isDraftHeroState &&
+                                showComposerContextStrip &&
+                                "before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-(--radius-2xl) before:bg-background",
+                            )}`,
+    );
     const spacer =
       "h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]";
     assert.ok(text.includes(`className="${spacer}"`), file);
