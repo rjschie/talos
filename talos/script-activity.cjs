@@ -19,6 +19,87 @@ module.exports = function scriptActivity(file, source) {
       }
       break;
     case "apps/server/src/terminal/Manager.ts":
+      edit('  "PORT",', '$&\n  "TALOS_PORT",');
+      // The terminal readiness probe was added in v0.1.14.
+      if (text.includes("const watchRawInput =")) {
+        edit(
+          'if (session.status === "exited") return;',
+          'if (session.status === "exited" && !input.projectScriptId) return;',
+        );
+        edit(
+          '  const performWrite = Effect.fn("terminal.write")',
+          '  const writeOnce = Effect.fn("terminal.write")',
+        );
+        edit(
+          '  const write: TerminalManager["Service"]["write"] =',
+          `  const performWrite = Effect.fnUntraced(function* (
+    input: TerminalWriteInput,
+    viewerId?: string,
+    canWrite?: Effect.Effect<boolean>,
+  ) {
+    if (
+      !input.projectScriptId ||
+      input.expectedPid !== undefined ||
+      input.plainWrite ||
+      input.bracketedPaste ||
+      canWrite
+    ) {
+      return yield* writeOnce(input, viewerId, canWrite);
+    }
+    const { threadId, terminalId } = input;
+    const { sessionGeneration } = yield* requireSession(threadId, terminalId);
+    const result = yield* Effect.result(writeOnce(input, viewerId));
+    if (Result.isSuccess(result)) return result.success;
+    const error = result.failure;
+    if (error._tag !== "TerminalNotRunningError") return yield* error;
+
+    // Retry only a shell that exited before receiving any input. Never replay a command.
+    const reopened = yield* withThreadLock(
+      threadId,
+      Effect.gen(function* () {
+        const session = yield* requireSession(threadId, terminalId);
+        if (
+          session.sessionGeneration !== sessionGeneration ||
+          session.status !== "exited" ||
+          session.inputCount !== 0
+        ) {
+          return yield* error;
+        }
+        return yield* openLocked({
+          threadId,
+          terminalId,
+          cwd: session.cwd,
+          worktreePath: session.worktreePath,
+          ...(session.runtimeEnv ? { env: session.runtimeEnv } : {}),
+          unsetEnv: session.runtimeUnsetEnv,
+        });
+      }),
+    );
+    if (reopened.pid === null) return yield* error;
+    return yield* writeOnce({ ...input, expectedPid: reopened.pid }, viewerId);
+  });
+
+$&`,
+        );
+        edit(
+          /    \/\/ A command can reach a new shell.*\n    \/\/ would cut waits.*\n/,
+          "    // Hold scripts through shell startup, but let typed answers reach startup prompts.\n",
+        );
+        edit(
+          "if (overlong && raw !== true) {",
+          "if ((overlong || input.projectScriptId) && raw !== true) {",
+        );
+        edit(
+          /        const ready = yield\* line[\s\S]*?: Deferred\.await\(raw\);/,
+          (
+            block,
+          ) => `        // Shells without a line editor can still accept short commands in canonical mode.
+        const waitForShell = overlong
+          ? Deferred.await(raw)
+          : Deferred.await(raw).pipe(Effect.timeoutOption("5 seconds"), Effect.as(true));
+${block.replaceAll("Deferred.await(raw)", "waitForShell")}`,
+        );
+      }
       edit("  childCommandLabel: string | null;", "  projectScriptId?: string;\n$&");
       edit(
         "    hasRunningSubprocess: session.hasRunningSubprocess,",
@@ -43,6 +124,60 @@ module.exports = function scriptActivity(file, source) {
         if (!next.hasRunningSubprocess) delete liveSession.value.projectScriptId;`,
       );
       edit(/^( +)session.hasRunningSubprocess = false;/gm, "$&\n$1delete session.projectScriptId;");
+      break;
+    case "apps/server/src/terminal/Manager.test.ts":
+      if (text.includes("holds a new shell's overlong command")) {
+        edit(
+          '  it.effect.each(["raw", "close", "deadline"] as const)(',
+          `  it.effect("reopens an unused shell that exited before the first project script write", () =>
+    Effect.gen(function* () {
+      const { manager, ptyAdapter } = yield* createManager(5);
+      const exited = yield* Deferred.make<void>();
+      const unsubscribe = yield* manager.subscribe((event) =>
+        event.type === "exited"
+          ? Deferred.succeed(exited, undefined).pipe(Effect.asVoid)
+          : Effect.void,
+      );
+      yield* Effect.addFinalizer(() => Effect.sync(unsubscribe));
+      yield* manager.open(openInput());
+      ptyAdapter.processes[0]!.emitExit({ exitCode: 1, signal: 0 });
+      yield* Deferred.await(exited);
+      const data = " bash dev.sh\\r";
+      yield* manager.write({
+        threadId: "thread-1",
+        terminalId: DEFAULT_TERMINAL_ID,
+        data,
+        projectScriptId: "dev",
+      });
+      expect(ptyAdapter.processes.map((shell) => shell.writes)).toEqual([[], [data]]);
+    }).pipe(Effect.provide(layerWithHostPlatform("linux"))),
+  );
+
+  it.effect("holds a project script through shell startup but lets typed answers through", () =>
+    Effect.gen(function* () {
+      const canonical = yield* Deferred.make<boolean>();
+      const { manager, ptyAdapter } = yield* createManager(5, {
+        canonicalInput: () => Deferred.await(canonical),
+      });
+      yield* manager.open(openInput());
+      const target = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      const shell = ptyAdapter.processes[0]!;
+      shell.onKill = () => shell.emitExit({ exitCode: 0, signal: 0 });
+      const data = " bash dev.sh\\r";
+      const pending = yield* manager
+        .write({ ...target, data, projectScriptId: "dev" })
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* manager.write({ ...target, data: "y\\r" });
+      expect(shell.writes).toEqual(["y\\r"]);
+      yield* Deferred.succeed(canonical, false);
+      yield* Fiber.join(pending);
+      expect(shell.writes).toEqual(["y\\r", data]);
+    }).pipe(Effect.provide([TestClock.layer(), layerWithHostPlatform("linux")])),
+  );
+
+$&`,
+        );
+      }
       break;
     case "apps/server/src/project/ProjectSetupScriptRunner.ts":
       edit(
