@@ -9,4 +9,4 @@ if [[ ! -x "$bin/vp" ]]; then
 fi
 export PATH="$bin:$PATH"
 export MISE_ACTIVATE_AGGRESSIVE=1
-exec mise exec -- node scripts/setup-worktree.ts
+exec mise exec -- node talos/setup-worktree.cjs
