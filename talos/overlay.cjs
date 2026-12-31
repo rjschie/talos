@@ -711,6 +711,11 @@ Step "Setting up the`,
       'detail={"Talos " + t3Platform().appVersion() + " · ' + upstreamLabel + '"}',
     );
   text = require("./browser-checks.cjs")(file, text);
+  // Earlier replay snapshots predate desktop recording signals and the painting sweep.
+  if (!/^0\.1\.1[2-6]$/.test(version)) {
+    text = require("./preview-lifecycle.cjs")(file, text);
+    text = require("./cleanup-settings.cjs")(file, text);
+  }
   text = privacy.transform(file, text);
   text = require("./project-config.cjs")(file, text);
   text = require("./script-terminal.cjs")(file, text);
