@@ -612,7 +612,31 @@ Step "Setting up the`,
   text = privacy.transform(file, text);
   text = require("./project-config.cjs")(file, text);
   text = require("./script-terminal.cjs")(file, text);
+  text = require("./script-activity.cjs")(file, text);
   return require("./import-overlay.cjs")(file, text);
+}
+
+function isSource(file) {
+  return sources.test(file) && !/\/(?:vendor|deps|generated|third-party-licenses)\//.test(file);
+}
+
+const sharedMark = "apps/web/src/components/t3WordmarkPath.ts";
+function transformSource(file, source, version, wordmarkSource, hasWrapped = true) {
+  const updated = transform(file, source, version, hasWrapped);
+  // Wrapped reflects the glyph around the bottom of its original 94.3941 x 56.96 box.
+  const wrappedMark =
+    "M63 37L66.84 39.56C77.72 42.76 85.4 51.72 86.04 61.32L86.68 65.8L85.4 67.08V76.04Q85.4 79.88 82.2 83.08L71.96 93.32V73.48L83.48 67.72V62.6Q75.16 58.12 66.84 61.96V74.76L63 79.24L59.16 74.76V61.96Q50.84 58.12 42.52 62.6V67.72L54.04 73.48V93.32L43.8 83.08Q40.6 79.88 40.6 76.04V67.08L39.32 65.8L39.96 61.32C40.6 51.72 48.28 42.76 59.16 39.56ZM46.36 64.52H56.6V67.72H46.36ZM69.4 64.52H79.64V67.72H69.4Z";
+  if (
+    wordmarkSource &&
+    (((file === sharedMark || file === "packages/client-runtime/src/state/wrapped.ts") &&
+      updated.includes("T3_WORDMARK_PATH")) ||
+      file === "apps/mobile/src/features/wrapped/wrappedWebBundle.generated.json")
+  ) {
+    const original = wordmarkSource.match(/T3_WORDMARK_PATH =\s*"(M[^"]+)"/)[1];
+    assert.ok(updated.includes(original), file + ": missing wordmark");
+    return updated.replaceAll(original, wrappedMark);
+  }
+  return updated;
 }
 
 function apply(dir, files) {
@@ -623,13 +647,13 @@ function apply(dir, files) {
   const hasWrapped = read("apps/web/src/components/sidebar/SidebarChrome.tsx").includes(
     "label={gt`Wrapped 2026`}",
   );
+  const wordmarkSource = files.includes(sharedMark) ? read(sharedMark) : undefined;
   for (const file of files) {
-    if (!sources.test(file) || /\/(?:vendor|deps|generated|third-party-licenses)\//.test(file))
-      continue;
+    if (!isSource(file)) continue;
     const target = path.join(dir, file);
     if (!fs.lstatSync(target).isFile()) continue;
     const original = read(file);
-    const updated = transform(file, original, version, hasWrapped);
+    const updated = transformSource(file, original, version, wordmarkSource, hasWrapped);
     assert.doesNotMatch(
       updated,
       /\bt3code(?:-dev|-preview)?:\/\//i,
@@ -678,24 +702,6 @@ function apply(dir, files) {
     const icon = "android-icon-foreground-" + channel + ".png";
     expect("apps/mobile/app.config.ts", icon);
     assert.ok(fs.existsSync(path.join(dir, "apps/mobile/assets", icon)));
-  }
-  // Wrapped reflects the glyph around the bottom of its original 94.3941 x 56.96 box.
-  const wrappedMark =
-    "M63 37L66.84 39.56C77.72 42.76 85.4 51.72 86.04 61.32L86.68 65.8L85.4 67.08V76.04Q85.4 79.88 82.2 83.08L71.96 93.32V73.48L83.48 67.72V62.6Q75.16 58.12 66.84 61.96V74.76L63 79.24L59.16 74.76V61.96Q50.84 58.12 42.52 62.6V67.72L54.04 73.48V93.32L43.8 83.08Q40.6 79.88 40.6 76.04V67.08L39.32 65.8L39.96 61.32C40.6 51.72 48.28 42.76 59.16 39.56ZM46.36 64.52H56.6V67.72H46.36ZM69.4 64.52H79.64V67.72H69.4Z";
-  const shared = "apps/web/src/components/t3WordmarkPath.ts";
-  if (files.includes(shared)) {
-    const original = read(shared).match(/T3_WORDMARK_PATH =\s*"(M[^"]+)"/)[1];
-    for (const file of [
-      shared,
-      "packages/client-runtime/src/state/wrapped.ts",
-      "apps/mobile/src/features/wrapped/wrappedWebBundle.generated.json",
-    ]) {
-      if (!files.includes(file)) continue;
-      const text = read(file);
-      if (!text.includes("T3_WORDMARK_PATH") && !file.endsWith(".json")) continue;
-      expect(file, original);
-      fs.writeFileSync(path.join(dir, file), text.replaceAll(original, wrappedMark));
-    }
   }
   const meta = "apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml";
   if (files.includes(meta))
@@ -806,4 +812,4 @@ function apply(dir, files) {
   expect("packages/ssh/src/tunnel.ts", 'ln "$T3_RUNTIME_DIR/t3" "$T3_RUNTIME_DIR/talos"');
   expect("scripts/install.sh", "${bin_dir}/talos");
 }
-module.exports = { apply, roots, sources, transform };
+module.exports = { apply, roots, sources, transform, transformSource, isSource, sharedMark };
