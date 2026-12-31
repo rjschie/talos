@@ -544,7 +544,10 @@ Step "Setting up the`,
   if (file === "apps/web/src/components/sidebar/SidebarChrome.tsx")
     text = text
       .replace('<T3Wordmark aria-label="T3"', "<T3Wordmark aria-hidden")
-      .replace(/ +\{\/\* oxlint-disable-next-line t3code\/no-untranslated-copy -- product wordmark \*\/\}\n/, "")
+      .replace(
+        / +\{\/\* oxlint-disable-next-line t3code\/no-untranslated-copy -- product wordmark \*\/\}\n/,
+        "",
+      )
       .replace('{"Code"}', `{"${name}"}`);
   if (file.endsWith("CompactBrandTitle.tsx"))
     text = text.replace('WORDMARK_SUFFIX = "Code"', 'WORDMARK_SUFFIX = "Talos"');
@@ -768,7 +771,11 @@ function apply(dir, files) {
   expect("packages/shared/src/cliRelease.ts", product.repository);
   expect("apps/web/src/components/T3Wordmark.tsx", 'viewBox="20 20 88 88"');
   expect("apps/web/src/components/sidebar/SidebarChrome.tsx", '{"Talos"}');
-  if (hasWrapped) expect("apps/web/src/components/sidebar/SidebarChrome.tsx", "onContextMenu={handleWrappedMenu}");
+  if (hasWrapped)
+    expect(
+      "apps/web/src/components/sidebar/SidebarChrome.tsx",
+      "onContextMenu={handleWrappedMenu}",
+    );
   assert.doesNotMatch(
     read("apps/web/src/components/AppSidebarLayout.tsx"),
     /HistorySwipeNavigation/,
