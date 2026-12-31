@@ -519,6 +519,107 @@ Step "Setting up the`,
       () =>
         `decodePreferences(raw ?? ${JSON.stringify(mobileSeed({ lightThemeId: "grove", darkThemeId: "grove" }))})`,
     );
+  if (devBuild && file === "scripts/dev-runner.ts")
+    text = text.replace(
+      'input.mode !== "dev:server" &&',
+      'input.mode !== "dev:desktop" && input.mode !== "dev:server" &&',
+    );
+  if (devBuild && file === "apps/desktop/src/backend/DesktopBackendConfiguration.ts") {
+    const anchor = "        environment.backendEntryPath,";
+    assert.ok(text.includes(anchor), file);
+    text = text.replace(
+      anchor,
+      `        "--import", environment.path.join(environment.serverRoot, "talos/dev-server.mjs"),
+        environment.path.join(environment.serverRoot, "apps/server/src/bin.ts"),`,
+    );
+  }
+  if (devBuild && file === "apps/server/vite.config.ts") {
+    // Keep the running backend's lazy chunks available until the replacement succeeds.
+    assert.ok(text.includes("clean: true,"), file);
+    text = text.replace(
+      "clean: true,",
+      'clean: process.env.TALOS_SERVER_RELOAD !== "1", report: false,',
+    );
+  }
+  if (devBuild && file === "apps/desktop/scripts/dev-electron.mjs") {
+    const restart = '  { directory: "../server/dist", files: new Set(["bin.mjs"]) },';
+    assert.ok(text.includes(restart), file);
+    text = text.replace(restart, "");
+  }
+  if (devBuild && file === "apps/desktop/src/app/DesktopApp.ts") {
+    const anchor = "yield* Effect.forkScoped(restartOnFeatureFlagChange(primaryBackend));";
+    assert.ok(text.includes(anchor), file);
+    text =
+      'import * as FileSystem from "effect/FileSystem";\n' +
+      text.replace(
+        anchor,
+        `$&
+  if (environment.isDevelopment) {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = environment.path.join(environment.serverRoot, "apps/server/node_modules");
+    yield* fs.watch(directory).pipe(
+      Stream.filter((event) => event.path === ".talos-server-ready"),
+      Stream.debounce("15 millis"),
+      Stream.runForEach(Effect.fnUntraced(function* () {
+        if (yield* Ref.get(state.quitting)) return;
+        yield* logBootstrapInfo("reloading Talos Dev backend");
+        yield* primaryBackend.stop();
+        if (!(yield* Ref.get(state.quitting))) yield* primaryBackend.start;
+      })),
+      Effect.catch(Effect.logError),
+      Effect.forkScoped,
+    );
+  }`,
+      );
+  }
+  if (devBuild && file === "apps/server/src/http.ts")
+    text = text.replace(
+      "if (!staticDir && config.devUrl) {",
+      `$&
+      const fs = yield* FileSystem.FileSystem;
+      const paths = yield* Path.Path;
+      yield* fs.writeFileString(paths.join(config.baseDir, "web-requested"), "").pipe(Effect.ignore);`,
+    );
+  if (devBuild && file === "apps/desktop/scripts/electron-launcher.mjs")
+    text = text
+      .replace(
+        "Boolean(process.env.VITE_DEV_SERVER_URL)",
+        "Boolean(process.env.VITE_DEV_SERVER_URL || process.env.TALOS_PREPARE_DESKTOP)",
+      )
+      .replace(
+        "function registerMacLauncherBundle(appBundlePath) {",
+        "let registered = false;\n$&\n  if (registered || process.env.TALOS_PREPARE_DESKTOP) return;\n  registered = true;",
+      );
+  if (devBuild && file === "apps/desktop/vite.config.ts")
+    text = text
+      .replace("clean: true,", "clean: false,")
+      .replace(
+        /      dev: \{[\s\S]*?dependsOn: \["t3#build"\],/,
+        `      dev: {\n        command: "node scripts/dev-electron.mjs",`,
+      );
+  if (devBuild && file === "apps/web/vite.config.ts") {
+    // Only the static client served by the backend can travel between worktrees.
+    text = text.replace(
+      '"import.meta.env.VITE_WS_URL": JSON.stringify(configuredWsUrl ?? ""),',
+      '$&\n      ...(isSingleOriginDev ? { "import.meta.env.VITE_DEV_SERVER_URL": JSON.stringify("") } : {}),',
+    );
+    const tasks = "      tasks: {";
+    assert.ok(text.includes(tasks), file);
+    text = text.replace(
+      tasks,
+      `${tasks}
+        "build:dev": {
+          command: "env VITE_DEV_SERVER_URL= T3CODE_SINGLE_ORIGIN_DEV=1 T3CODE_WEB_SOURCEMAP=0 vp build",
+          cache: {
+            remote: false,
+            input: [{ auto: true }, "!**/node_modules/.vite/**", "!**/node_modules/.vite-temp/**"],
+            output: ["dist/**"],
+            env: Object.keys(process.env).filter(key =>
+              /^(VITE_|T3CODE_|VERCEL_|APP_VERSION$|GITHUB_REPOSITORY$)/.test(key)),
+          },
+        },`,
+    );
+  }
   if (devBuild && file === "apps/desktop/src/window/DesktopWindow.ts") {
     text = text.replace(
       '    if (environment.isDevelopment) {\n      window.webContents.openDevTools({ mode: "detach" });\n    }\n',
