@@ -14,6 +14,10 @@ New Dev profiles start with Atlas, Orchard and Lantern under the profile's `dev/
 
 The launcher watches the original worktree's `src` in web, desktop, server and shared packages. Edits to Talos overlay modules and `talos/files/` overrides also update those sources. The web renderer hot reloads changed files. Changes to dependencies, build configuration, translations, the launcher or the watcher take effect on restart. Switching branches while the watcher runs can mix files from different revisions. Each launch discards edits inside the build directory.
 
+## Project action terminals
+
+In `talos.json`, set `openTerminal` to `true` to show the terminal when an action starts. Set `closeOnSuccess` to `true` to give the action its own terminal and close it after a successful exit. This defaults to on for `runOnWorktreeCreate` actions and off for other actions. A failed or interrupted action leaves its terminal available for inspection.
+
 ## Run Talos Dev on an iPhone
 
 Choose **Run Talos Dev iOS** in the worktree's project scripts or run `bash talos/run-dev-ios.sh`. Pair your iPhone in Xcode, enable Developer Mode and keep it unlocked for launch. Use the same LAN as the Mac and allow Local Network access. Install CocoaPods, the Ruby xcodeproj gem and jq. Sign in to the Talos team in Xcode with an Apple Development certificate. Set `TALOS_APPLE_TEAM_ID` to override the certificate's team or `TALOS_IOS_DEVICE` to pick a paired iPhone by UDID.

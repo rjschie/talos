@@ -613,6 +613,7 @@ Step "Setting up the`,
   text = require("./project-config.cjs")(file, text);
   text = require("./script-terminal.cjs")(file, text);
   text = require("./script-activity.cjs")(file, text);
+  text = require("./script-close.cjs")(file, text);
   return require("./import-overlay.cjs")(file, text);
 }
 
