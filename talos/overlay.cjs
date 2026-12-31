@@ -611,6 +611,7 @@ Step "Setting up the`,
     );
   text = privacy.transform(file, text);
   text = require("./project-config.cjs")(file, text);
+  text = require("./script-terminal.cjs")(file, text);
   return require("./import-overlay.cjs")(file, text);
 }
 
