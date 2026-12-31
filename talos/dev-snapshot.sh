@@ -51,7 +51,9 @@ git init -q --separate-git-dir="$snapshot/git" "$build"
 # Borrow existing blobs read-only. Only local edits need new objects in the temporary repo.
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 git rev-parse --path-format=absolute --git-path objects > "$snapshot/git/objects/info/alternates"
-paths=(. ':!.repos' ':!.talos')
+# The checkout already selected the tools. A copied mise.toml needs separate trust
+# and blocks providers that launch through mise's Node shim.
+paths=(. ':!.repos' ':!.talos' ':!/mise.toml')
 
 index=(git --git-dir="$snapshot/git" --work-tree="$root" update-index)
 git ls-files -sz -- "${paths[@]}" | "${index[@]}" -z --index-info
