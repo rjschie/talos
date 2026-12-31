@@ -518,6 +518,18 @@ Step "Setting up the`,
     text = text.replace(/MARKETING_VERSION = [\d.]+;/g, `MARKETING_VERSION = ${version};`);
   if (file === "apps/mobile-nitro/android/app/build.gradle.kts")
     text = text.replace(/(nitroVersionName"\).orNull \?: )"[\d.]+"/, `$1"${version}"`);
+  if (devBuild && file === "packages/contracts/src/settings.ts")
+    text = text.replace(
+      /(persistComposerContextStrip: Schema.Boolean.pipe\(\s*Schema.withDecodingDefault\(Effect.succeed\()false/,
+      "$1true",
+    );
+  if (devBuild && file === "apps/web/src/components/DevReplayHost.tsx") {
+    const primary = "const environmentId = usePrimaryEnvironmentId();";
+    assert.ok(text.includes(primary), file);
+    text =
+      'import { useDevStudio } from "./useDevStudio";\n' +
+      text.replace(primary, primary + "\n  useDevStudio(environmentId);");
+  }
   if (devBuild && file === "apps/mobile/src/persistence/mobile-preferences.ts")
     text = text.replace(
       "parsed === null ? {} : sanitizePreferences(parsed)",
@@ -645,6 +657,29 @@ Step "Setting up the`,
       hostname,
       hostname +
         '\n      if (hostname.toLowerCase().endsWith(".local")) return new Set(interfaces);',
+    );
+  }
+  if (file === "apps/web/src/components/ChatView.tsx") {
+    const toolbar = /className="relative z-0"(?=\s*>\s*\{showComposerContextStrip &&)/;
+    assert.match(text, toolbar);
+    text = text.replace(
+      toolbar,
+      `className={cn(
+                              "relative z-0",
+                              !isDraftHeroState &&
+                                showComposerContextStrip &&
+                                "before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-(--radius-2xl) before:bg-background",
+                            )}`,
+    );
+    const spacer =
+      "h-[calc(env(safe-area-inset-bottom)+1rem)] sm:h-[calc(env(safe-area-inset-bottom)+1.25rem)]";
+    assert.ok(text.includes(`className="${spacer}"`), file);
+    text = text.replace(
+      `className="${spacer}"`,
+      `className={cn(
+                        "${spacer}",
+                        !isDraftHeroState && showComposerContextStrip && "surface-glass",
+                      )}`,
     );
   }
   // Let macOS choose the history gesture. Electron handles native swipes in DesktopWindow.

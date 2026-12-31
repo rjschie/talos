@@ -20,6 +20,7 @@ if ! shlock -p "$$" -f "$dev/run.lock"; then
   exit 1
 fi
 cleanup() {
+  if [[ -n ${studioPid:-} ]]; then kill "$studioPid" 2>/dev/null || true; fi
   if [[ -n ${watcher:-} ]]; then kill "$watcher" 2>/dev/null || true; fi
   if [[ -n ${metro:-} ]]; then kill "$metro" 2>/dev/null || true; fi
   if [[ -n "$snapshot" ]]; then
@@ -31,6 +32,7 @@ cleanup() {
   rm -f "$dev/preparing" "$dev/run.lock"
 }
 snapshot=
+studioPid=
 watcher=
 metro=
 trap cleanup EXIT
