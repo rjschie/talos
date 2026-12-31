@@ -41,8 +41,8 @@ else
   mkdir "$build"
   touch "$build/.talos-dev"
 fi
-# Tailwind needs a Git boundary to skip dependencies. Storage cleanup protects nested
-# repositories, so keep the metadata temporary and remove the gitfile on exit.
+# The watcher compares edits against this snapshot. Remove the gitfile on exit
+# so storage cleanup does not treat the build as a nested repository.
 echo "Preparing Talos Dev from $root"
 snapshot=$(cd "$(mktemp -d)" && pwd -P)
 git init -q --separate-git-dir="$snapshot/git" "$build"

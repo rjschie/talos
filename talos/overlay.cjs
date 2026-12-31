@@ -87,6 +87,16 @@ function mobileConfig(source, version) {
 }
 
 function transform(file, source, version = upstreamTag.slice(1), hasWrapped = true) {
+  if (file === "apps/web/src/index.css") {
+    // Dev snapshots lose their Git boundary on exit. Never auto-scan the Vite root.
+    assert.match(source, /^@import "tailwindcss";$/m);
+    return source.replace(
+      '@import "tailwindcss";',
+      `@import "tailwindcss" source(none);
+@source "./";
+@source "../*.html";`,
+    );
+  }
   const { name, id, home, port, command, repository } = product;
   // Keep protocol identifiers, workspace imports and the bundled t3 executable.
   let text = links
@@ -719,6 +729,7 @@ Step "Setting up the`,
 }
 
 function isSource(file) {
+  if (file === "apps/web/src/index.css") return true;
   return sources.test(file) && !/\/(?:vendor|deps|generated|third-party-licenses)\//.test(file);
 }
 

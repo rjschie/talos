@@ -20,6 +20,8 @@ New Dev profiles start with Atlas, Orchard and Lantern under the profile's `dev/
 
 The launcher watches the original worktree's `src` in web, desktop, server and shared packages. Edits to Talos overlay modules and `talos/files/` overrides also update those sources. The web renderer hot reloads changed files. The local backend runs TypeScript directly. Saving ordinary server code restarts just the backend. Changes to imports or exports trigger a bundle check first. Connections briefly drop and in-memory work can be interrupted. A failed build leaves the previous backend running. Desktop or shared package edits can restart Electron. Changes to dependencies, build configuration, translations, the launcher or the watcher take effect on restart. Switching branches while the watcher runs can mix files from different revisions. Each launch discards edits inside the build directory.
 
+Run `node --test talos/web-build.test.cjs` in the source checkout after installing dependencies to check Tailwind scanning without Git.
+
 ## Project action terminals
 
 In `talos.json`, set `openTerminal` to `true` to show the terminal when an action starts. Set `closeOnSuccess` to `true` to give the action its own terminal and close it after a successful exit. This defaults to on for `runOnWorktreeCreate` actions and off for other actions. A failed or interrupted action leaves its terminal available for inspection.
