@@ -6,13 +6,13 @@ To launch the current commit locally, run `bash talos/run-mac.sh`. It builds the
 
 For browser checks on macOS, choose **Run Talos Dev Web** or run `bash talos/run-dev.sh --web`. Open the printed pairing URL. Vite and the local server pick up source edits without launching Electron, building the Rust process monitor or generating desktop and mobile translations. Web and desktop share the worktree's Dev profile and build directory. Stop one before starting the other.
 
-For desktop development on macOS, choose **Run Talos Dev** or run `bash talos/run-dev.sh`. Keep editing the original worktree. The launcher snapshots tracked and nonignored files except `.repos` and `.talos` into `.talos/dev/build/` and applies the overlay there. Each worktree gets its own profile under `.talos/dev/profile/`. Removing the worktree deletes both directories, including its Dev threads and sample projects. The dev runner prints its ports. No production history or pairings are copied.
+For desktop development on macOS, choose **Run Talos Dev** or run `bash talos/run-dev.sh`. The launcher snapshots tracked and nonignored files except `.repos` and `.talos` into `.talos/dev/build/` and applies the overlay there. Each worktree gets its own profile under `.talos/dev/profile/`. Removing the worktree deletes both directories, including its Dev threads and sample projects. The dev runner prints its ports. No production history or pairings are copied.
 
 On first launch, Talos Dev copies portable settings from your Talos profile and selects Grove. It skips accounts, browser profiles, project actions and shortcuts. Existing settings files stay untouched. Fresh mobile Dev installs start with Grove and copy compatible display, notification and composer preferences. Dev builds use the highest stable Talos tag reachable from the checkout. About lists the upstream T3 Code version separately.
 
 New Dev profiles start with Atlas, Orchard and Lantern under the profile's `dev/` folder. They have two ready threads, 15 settled and five archived. The launcher imports sample conversations offline, with 2 to 12 turns per thread. It skips existing databases, so edits and deletions survive restarts.
 
-The launcher watches `src` in web, desktop, server and shared packages. The web renderer supports hot reload. Restart the script after changing dependencies, build configuration, translations or files under `talos/`. Stop it before switching branches or removing a worktree. Changes inside the build directory are discarded on launch.
+The launcher watches the original worktree's `src` in web, desktop, server and shared packages. The web renderer supports hot reload. Changes to dependencies, build configuration, translations or `talos/` take effect on restart. Switching branches while the watcher runs can mix files from different revisions. Each launch discards edits inside the build directory.
 
 ## Run Talos Dev on an iPhone
 
@@ -24,7 +24,7 @@ Restart after changing native code, dependencies, translations or the overlay. T
 
 ## Build from a committed revision
 
-The tracked app sources follow upstream. Running them directly starts T3 Code. Build Talos from a clean local copy of a committed revision. From the repository root, run
+The tracked app sources follow upstream. Running them directly starts T3 Code. The Talos overlay rewrites files in place. For local builds, `prepare.cjs` checks for a clean checkout with no Git remotes. This example creates one from the current commit.
 
 ```sh
 build=$(mktemp -d)
@@ -38,13 +38,13 @@ node talos/prepare.cjs
 vp run build:desktop
 ```
 
-The overlay changes the disposable checkout. Keep edits here in the fork and recreate the build directory when the fork changes. The CLI launcher is `talos`. Linux and macOS run `talos`. Windows runs `talos.exe`. Each version keeps the original archive name as a hard link for older launchers. On macOS, the background service now runs `~/.talos/runtime/launcher/talos`. If you previously granted Full Disk Access to the old launcher, you may need to grant it again for the new path. Installers must ship as Talos release assets. The upstream scripts in the source tree install T3 Code.
+The disposable checkout excludes uncommitted edits and later changes to the source worktree. The CLI launcher is `talos`. Linux and macOS run `talos`. Windows runs `talos.exe`. Each version keeps the original archive name as a hard link for older launchers. On macOS, the background service now runs `~/.talos/runtime/launcher/talos`. If you previously granted Full Disk Access to the old launcher, you may need to grant it again for the new path. Talos releases include the Talos installers. The upstream scripts in the source tree install T3 Code.
 
 ## Replaying stable upgrades
 
-Stage the fork changes and run `node talos/replay.cjs` from the repository root after each significant separation change. The script uses a temporary Git index. It transplants the fork onto the oldest pinned release, merges five consecutive pins, checks the overlay at each release and compares the final tree with the staged fork. A failed step exits with the conflict paths or failed assertion. Releases before the fork existed simulate how the current fork would have merged.
+`node talos/replay.cjs` tests the Git index at the repository root. It includes staged changes and excludes unstaged edits. The replay uses a temporary index. It transplants the fork onto the oldest pinned release, merges five consecutive pins, checks the overlay at each release and compares the final tree with the staged fork. A failed step exits with the conflict paths or failed assertion. Releases before the fork existed simulate how the current fork would have merged.
 
-Pull requests and pushes to `main` run the replay, workflow credential tests, import tests and `check:changed` on Linux. CI compares the PR merge against its base commit or a main push against the previous tip. Open a pull request to run CI on a feature branch. Daily sync rotates `releases` when it pins a new stable release. CI runs the replay before building the candidate. Historical checks cover source transformations. Sync also checks translations, runs runtime tests and smoke tests the packaged Linux server on the newest candidate. Never resolve a conflict by accepting an upstream workflow into the active workflow directory.
+Pull requests and pushes to `main` run the replay, workflow credential tests, import tests and `check:changed` on Linux. CI compares the PR merge against its base commit or a main push against the previous tip. Daily sync rotates `releases` when it pins a new stable release. CI runs the replay before building the candidate. Historical checks cover source transformations. Sync also checks translations, runs runtime tests and smoke tests the packaged Linux server on the newest candidate. GitHub runs workflows in `.github/workflows/`. The upstream copies in `talos/upstream-workflows/` are inactive.
 
 ## Windows tests
 
@@ -78,15 +78,15 @@ A new Talos profile generates its own host identity on startup. Pair devices and
 
 ## Release Talos
 
-Pushes to main run validation only. The Cloudflare Worker in `talos/sync` dispatches the same workflow as **Run workflow** on main at 05:23 UTC daily. Both paths require the repository variable `TALOS_UPSTREAM_SYNC=true`. Leave it unset until the first Talos release has shipped. A successful daily upstream sync advances main and creates a stable Talos tag in one atomic push. The first automatic tag is `v0.2.0`. Subsequent syncs increment the patch number of the highest stable Talos tag, including manual tags.
+Pushes to main run validation only. The Cloudflare Worker in `talos/sync` dispatches the same workflow as **Run workflow** on main at 05:23 UTC daily. Both paths require the repository variable `TALOS_UPSTREAM_SYNC=true`. A successful daily upstream sync advances main and creates a stable Talos tag in one atomic push. Syncs increment the patch number of the highest stable Talos tag, including manual tags.
 
 To rotate the sync credential, create a fine-grained GitHub token for `rjschie/talos` with Actions read and write. In `talos/sync`, run `wrangler secret put GITHUB_TOKEN`. Run `wrangler deploy` after changing the Worker or its schedule. Check Worker logs for dispatch failures and GitHub Actions for sync results.
 
-To release a batch of your own changes, push a new, higher `vX.Y.Z` tag on the chosen first-parent commit of main. Both annotated and lightweight tags work. The tag authorizes publication. Preview and nightly tags are ignored.
+Pushing a new, higher `vX.Y.Z` tag on a first-parent commit of `main` triggers publication. Both annotated and lightweight tags work. Preview and nightly tags are ignored.
 
-GitHub Actions validates the tag, builds the shared bundle and starts Xcode Cloud through a temporary branch. Apple signs and notarizes the Apple Silicon packages. GitHub verifies the Mac checksums, tests Windows and Linux, then publishes 16 files and SHA256SUMS. Windows packages are unsigned. Add changes in `talos/release-notes/vX.Y.Z.md` before tagging. Automatic sync releases keep the Talos downloads and version-specific notes first, then link to the upstream release and show its highlights in a collapsible section. The upstream commit list stays on the original release page. If upstream notes are unavailable, the link remains. Manual releases omit this section. The release does not deploy to a running VPS.
+GitHub Actions validates the tag, builds the shared bundle and starts Xcode Cloud through a temporary branch. Apple signs and notarizes the Apple Silicon packages. GitHub verifies the Mac checksums, tests Windows and Linux, then publishes 16 files and SHA256SUMS. Windows packages are unsigned. The workflow reads `talos/release-notes/vX.Y.Z.md` from the tagged commit. Automatic sync releases keep the Talos downloads and version-specific notes first, then link to the upstream release and show its highlights in a collapsible section. The upstream commit list stays on the original release page. If upstream notes are unavailable, the link remains. Manual releases omit this section. The release does not deploy to a running VPS.
 
-See [cloud releases](xcloud/README.md) for signing setup and retries. Disable any old local release agents before using Xcode Cloud.
+See [cloud releases](xcloud/README.md) for signing setup and retries.
 
 ## Build an internal TestFlight candidate
 
@@ -131,6 +131,8 @@ Registration needs a connected, key-bound session with thread read access. Turni
 
 ## Prepare a manual release
 
-Use `$release patch`, `$release minor`, `$release major` or ask to prepare a Talos release. The [release skill](../.agents/skills/release/SKILL.md) reviews the full history and drafts the notes before asking for approval. Use a clean, up-to-date main checkout with the previous stable tag fetched.
+The [release skill](../.agents/skills/release/SKILL.md) accepts `$release patch`, `$release minor` or `$release major`. It reviews the history and drafts release notes for approval.
 
-For a script-only preview, run `node talos/tag.cjs patch`. Fill the printed coverage file and edit the proposed notes, then run `node talos/tag.cjs patch review`. Neither command tags or publishes. After approval, commit and push only the reviewed notes if needed. Once main CI passes, `node talos/tag.cjs patch publish APPROVED_DIGEST` pushes one annotated tag to the fork. A changed release requires a fresh review.
+`node talos/tag.cjs patch` previews a patch release and prints the coverage file path. The script checks that `main` matches the fork, the previous stable tag exists locally and the checkout is clean. `node talos/tag.cjs patch review` also accepts unstaged changes to the proposed release notes. Neither command publishes anything.
+
+`node talos/tag.cjs patch publish APPROVED_DIGEST` pushes one annotated tag to the fork. It checks the review digest and the CI result for the current commit on `main`.
