@@ -1,0 +1,53 @@
+  const idleComposer = Atom.make({ items: [] as ComposerIssueItem[], pending: false });
+  const composer = Atom.family((key: string) => {
+    const [environmentId, projectId, query] = JSON.parse(key) as [
+      EnvironmentId, IssueRef["projectId"], string,
+    ];
+    const numeric = /^\d+$/.test(query);
+    const feed = list({
+      environmentId,
+      input: {
+        projectId,
+        state: "all",
+        limit: 40,
+        ...(query && !numeric ? { query } : {}),
+      },
+    });
+    return Atom.make((get) => {
+      const result = get(feed);
+      const page = selectEnvironmentQueryData(result);
+      let pending = AsyncResult.isInitial(result) || result.waiting;
+      const matches = new Map<string, IssueSummary>();
+      const number = Number(query);
+      if (numeric && Number.isSafeInteger(number) && number > 0) {
+        // Older issues can fall outside the recent page. Only git hosts use numeric keys.
+        for (const scope of page?.scopes ?? []) {
+          if (scope.projectId !== projectId || scope.tracker === "linear" || scope.tracker === "jira") continue;
+          const recent = page?.entries.find((entry) =>
+            entry.projectId === projectId && entry.tracker === scope.tracker && entry.host === scope.host &&
+            entry.scope === scope.scope && entry.key === String(number));
+          if (recent) {
+            matches.set(recent.url, recent);
+            continue;
+          }
+          const exact = get(detail({ environmentId, input: { ...scope, key: String(number) } }));
+          pending ||= AsyncResult.isInitial(exact) || exact.waiting;
+          const issue = selectEnvironmentQueryData(exact);
+          if (issue) matches.set(issue.url, issue);
+        }
+      }
+      for (const issue of page?.entries ?? []) {
+        if (issue.projectId !== projectId || (numeric && !issue.displayKey.includes(query))) continue;
+        matches.set(issue.url, issue);
+      }
+      const items = [...matches.values()].filter(({ url }) => url.length <= 2048 && /^https?:\/\//i.test(url)).slice(0, 10).map((issue): ComposerIssueItem => ({
+        id: "issue:" + issue.url,
+        type: "issue",
+        label: issue.displayKey,
+        state: issue.state,
+        description: issue.title,
+        url: issue.url,
+      }));
+      return { items, pending };
+    });
+  });

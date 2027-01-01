@@ -87,6 +87,8 @@ function mobileConfig(source, version) {
 }
 
 function transform(file, source, version = upstreamTag.slice(1), hasWrapped = true) {
+  // Stable releases through v0.1.17 predate the shared composer search and issue scopes.
+  if (!/^0\.1\.1[2-6]$/.test(version)) source = require("./composer-issues.cjs")(file, source);
   if (file === "apps/web/src/index.css") {
     // Dev snapshots lose their Git boundary on exit. Never auto-scan the Vite root.
     assert.match(source, /^@import "tailwindcss";$/m);
