@@ -1,0 +1,37 @@
+
+export function IssueChip(props: {
+  issue: IssueContextMetadata;
+  threadRef: ScopedThreadRef | null | undefined;
+  copyMarkdown?: string;
+}) {
+  const { issue } = props;
+  const gt = useGT();
+  const openIssue = useOpenIssueLink(props.threadRef ?? undefined);
+  const openLink = useOpenLink(props.threadRef ?? undefined);
+  const Icon = issue.closed ? CircleCheckIcon : CircleDotIcon;
+  const open = (event: MouseEvent<HTMLElement>) => {
+    event.stopPropagation();
+    event.preventDefault();
+    if (event.button > 1 || !/^https?:\/\//i.test(issue.url)) return;
+    if (event.button === 0 && openIssue(event, issue.url)) return;
+    void openLink(issue.url, { event });
+  };
+  return (
+    <SharedTooltipTrigger
+      label={issue.title}
+      render={
+        <ContextChip
+          kind={issue.closed ? "pr-merged" : "pr-open"}
+          render={<button type="button" />}
+          aria-label={gt`Issue ${{ key: issue.displayKey }}: ${{ title: issue.title }}`}
+          data-markdown-copy={props.copyMarkdown}
+          onClick={open}
+          onAuxClick={open}
+        >
+          <Icon />
+          <ContextChipLabel>{issue.displayKey}</ContextChipLabel>
+        </ContextChip>
+      }
+    />
+  );
+}
