@@ -143,6 +143,36 @@ globalThis.fetch = async (url, { headers }) => {
   return new Response();
 };
 NodeAssert.equal((await send(dev.grants.environment)).status, 204);
+const generic = { title: "Talos", body: "A thread has an update." };
+let delivered;
+globalThis.fetch = async (_, { body }) => {
+  delivered = JSON.parse(body).aps.alert;
+  return new Response();
+};
+const preview = { title: "Build report", phase: "completed" };
+const sendPreview = () => v2("push", { ...alert, preview }, dev.grants.environment);
+NodeAssert.equal((await sendPreview()).status, 204);
+NodeAssert.deepEqual(delivered, generic);
+await v2("sync", { ...sync, sandbox: true, showThreadTitles: true }, owner);
+for (const [phase, body] of Object.entries({
+  completed: "Task completed.",
+  failed: "Task failed.",
+  waiting_for_input: "Waiting for your input.",
+  waiting_for_approval: "Approval required.",
+})) {
+  preview.phase = phase;
+  NodeAssert.equal((await sendPreview()).status, 204);
+  NodeAssert.deepEqual(delivered, { title: preview.title, body });
+}
+await v2("sync", { ...sync, sandbox: true, showThreadTitles: false }, owner);
+NodeAssert.equal((await sendPreview()).status, 204);
+NodeAssert.deepEqual(delivered, generic);
+NodeAssert.equal(await post({ ...input, preview }), 204);
+NodeAssert.deepEqual(delivered, { title: preview.title, body: "Approval required." });
+NodeAssert.equal(await post(input), 204);
+NodeAssert.deepEqual(delivered, generic);
+NodeAssert.equal(await post({ ...input, preview: { ...preview, phase: "custom" } }), 400);
+NodeAssert.equal(await post({ ...input, preview: { ...preview, title: "a".repeat(101) } }), 400);
 globalThis.fetch = async () => Response.json({ reason: "InvalidProviderToken" }, { status: 403 });
 const rejected = await send(dev.grants.environment);
 NodeAssert.equal(rejected.status, 503);

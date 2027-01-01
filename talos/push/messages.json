@@ -115,5 +115,31 @@
     "ru": "Автоматически подключать новые компьютеры",
     "sv": "Registrera nya datorer automatiskt",
     "zh": "自动注册新机器"
+  },
+  "d9608c3f27952c86": {
+    "en": "Show thread titles",
+    "de": "Thread-Titel anzeigen",
+    "es": "Mostrar títulos de hilos",
+    "fr": "Afficher les titres des fils",
+    "ja": "スレッドのタイトルを表示",
+    "ko": "스레드 제목 표시",
+    "pl": "Pokazuj tytuły wątków",
+    "pt-BR": "Mostrar títulos das conversas",
+    "ru": "Показывать названия веток",
+    "sv": "Visa trådtitlar",
+    "zh": "显示会话标题"
+  },
+  "f67d0032b7907792": {
+    "en": "Titles pass through Cloudflare and Apple and may appear on your lock screen.",
+    "de": "Titel werden über Cloudflare und Apple übertragen und können auf dem Sperrbildschirm erscheinen.",
+    "es": "Los títulos pasan por Cloudflare y Apple y pueden aparecer en la pantalla de bloqueo.",
+    "fr": "Les titres transitent par Cloudflare et Apple et peuvent apparaître sur votre écran verrouillé.",
+    "ja": "タイトルはCloudflareとAppleを経由し、ロック画面に表示されることがあります。",
+    "ko": "제목은 Cloudflare와 Apple을 거치며 잠금 화면에 표시될 수 있습니다.",
+    "pl": "Tytuły są przesyłane przez Cloudflare i Apple i mogą pojawić się na ekranie blokady.",
+    "pt-BR": "Os títulos passam pela Cloudflare e pela Apple e podem aparecer na tela bloqueada.",
+    "ru": "Заголовки передаются через Cloudflare и Apple и могут появиться на экране блокировки.",
+    "sv": "Titlar skickas via Cloudflare och Apple och kan visas på låsskärmen.",
+    "zh": "标题会经由 Cloudflare 和 Apple 传输，可能出现在锁定屏幕上。"
   }
 }

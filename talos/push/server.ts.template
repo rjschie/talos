@@ -27,6 +27,7 @@ export const registerDevice = Effect.fn("talos.registerDevice")(function* (
   session: string,
   token: string | null,
   onlyWhenNeeded = false,
+  showThreadTitles = false,
 ) {
   const name = deviceKey(session);
   if (token === null) {
@@ -46,6 +47,7 @@ export const registerDevice = Effect.fn("talos.registerDevice")(function* (
     invited ? "grant" : "legacy",
     onlyWhenNeeded ? "quiet" : "all",
     invited ? token.slice(6) : token,
+    ...(showThreadTitles ? ["titles"] : []),
   ].join(":");
   if ((yield* read(store, name)) !== value) yield* store.set(name, new TextEncoder().encode(value));
   return { enabled: true };
@@ -62,6 +64,7 @@ export function makePush(store: Store) {
     environmentId: string;
     threadId: string;
     phase: string;
+    title: string;
     forceCompletion: boolean;
     identity: string;
     timestamp: number;
@@ -81,7 +84,7 @@ export function makePush(store: Store) {
       const name = deviceKey(session.sessionId);
       const saved = yield* read(store, name);
       if (!saved) continue;
-      const [kind, mode, credential] = saved.split(":");
+      const [kind, mode, credential, preview] = saved.split(":");
       if (phase === "completed" && mode === "quiet" && !input.forceCompletion) continue;
       const invited = kind === "grant";
       const device = credential ?? saved;
@@ -91,10 +94,17 @@ export function makePush(store: Store) {
       const id = hash(device + event);
       if (seen.has(id)) continue;
       seen.set(id, expires * 1000);
+      const title =
+        preview === "titles"
+          ? Array.from(input.title.replace(/[\p{Cc}\s]+/gu, " ").trim())
+              .slice(0, 100)
+              .join("")
+          : "";
       const status = yield* HttpClientRequest.post(url).pipe(
         HttpClientRequest.setHeader("authorization", "Bearer " + key),
         HttpClientRequest.bodyJson({
           ...(invited ? {} : { device }),
+          ...(title ? { preview: { title, phase } } : {}),
           environmentId,
           threadId,
           event,

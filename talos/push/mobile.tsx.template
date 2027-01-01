@@ -22,7 +22,11 @@ import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 
 const register = createEnvironmentCommand(connectionAtomRuntime, {
   label: "talosPush",
-  execute: (payload: { device: string | null; onlyWhenNeeded: boolean }) =>
+  execute: (payload: {
+    device: string | null;
+    onlyWhenNeeded: boolean;
+    showThreadTitles: boolean;
+  }) =>
     executeConnectedEnvironmentHttpRequest({
       group: "connect",
       method: "POST",
@@ -37,6 +41,7 @@ const supportsInvites = Platform.OS === "ios" && !Platform.isPad;
 const ownerKey = "talos.invite.owner";
 const activeKey = "talos.invite.active";
 const autoKey = "talos.invite.auto";
+const titlesKey = "talos.invite.titles";
 const quietKey = "talos.invite.quiet";
 const preference = (id: EnvironmentId) => "talos.push." + id;
 type Status =
@@ -50,12 +55,13 @@ type Status =
 type State = {
   active: boolean;
   auto: boolean;
+  titles: boolean;
   quiet: boolean;
   busy: boolean;
   error?: Status | undefined;
   rows: Record<string, { enabled: boolean; error?: Status | undefined }>;
 };
-let state: State = { active: false, auto: true, quiet: true, busy: false, rows: {} };
+let state: State = { active: false, auto: true, titles: false, quiet: true, busy: false, rows: {} };
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
   listeners.add(listener);
@@ -72,6 +78,7 @@ async function syncInvite(
   owner: string,
   device: string | null,
   machines: EnvironmentId[],
+  showThreadTitles: boolean,
   code?: string,
 ) {
   const controller = new AbortController();
@@ -82,7 +89,7 @@ async function syncInvite(
       redirect: "error",
       signal: controller.signal,
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + owner },
-      body: JSON.stringify({ device, machines, code, sandbox }),
+      body: JSON.stringify({ device, machines, code, sandbox, showThreadTitles }),
     });
     if (response.status === 403) return null;
     if (!response.ok) throw new Error("Push unavailable");
@@ -100,6 +107,7 @@ type Change = {
   machine?: EnvironmentId;
   enabled?: boolean;
   token?: string;
+  titles?: boolean;
   quiet?: boolean;
   auto?: boolean;
 };
@@ -112,11 +120,14 @@ function refresh(ids: EnvironmentId[], change: Change = {}) {
         await SecureStore.setItemAsync(autoKey, change.auto ? "on" : "off");
       if (change.quiet !== undefined)
         await SecureStore.setItemAsync(quietKey, change.quiet ? "on" : "off");
+      if (change.titles !== undefined)
+        await SecureStore.setItemAsync(titlesKey, change.titles ? "on" : "off");
+      const titles = SecureStore.getItem(titlesKey) === "on";
       const quiet = SecureStore.getItem(quietKey) !== "off";
       const auto = SecureStore.getItem(autoKey) !== "off";
       const enrollment = SecureStore.getItem(activeKey);
       let active = enrollment === "on" && supportsInvites;
-      publish({ auto, quiet, active });
+      publish({ auto, quiet, active, titles });
       const code = change.code?.trim().replace(/^https:\/\/talos-ai\.app\/invite\/push\/#/, "");
       if (code !== undefined && !/^[a-f0-9]{32}$/.test(code)) return publish({ error: "invalid" });
       if (enrollment === "revoked" && !code && !change.machine)
@@ -155,7 +166,7 @@ function refresh(ids: EnvironmentId[], change: Change = {}) {
             keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
           });
         }
-        const result = await syncInvite(owner, device, machines, code);
+        const result = await syncInvite(owner, device, machines, titles, code);
         if (!result) {
           if (code) return publish({ error: "invalid" });
           await SecureStore.setItemAsync(activeKey, "revoked");
@@ -190,6 +201,7 @@ function refresh(ids: EnvironmentId[], change: Change = {}) {
                 input: {
                   device: grant ? "grant:" + grant : desired ? device : null,
                   onlyWhenNeeded: quiet,
+                  showThreadTitles: titles,
                 },
               }),
             );
@@ -314,6 +326,14 @@ export function TalosNotifications() {
             disabled={disabled}
             value={current.quiet}
             onValueChange={(quiet) => void refresh(ids, { quiet })}
+          />
+          <SettingsSwitchRow
+            icon="text.bubble"
+            label={gt`Show thread titles`}
+            subtitle={gt`Titles pass through Cloudflare and Apple and may appear on your lock screen.`}
+            disabled={disabled}
+            value={current.titles}
+            onValueChange={(titles) => void refresh(ids, { titles })}
           />
         </SettingsSection>
         {connections.length ? (

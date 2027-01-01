@@ -17,7 +17,10 @@ export class PushInvites {
     this.sql(
       "CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, code TEXT UNIQUE, expires INTEGER, owner TEXT UNIQUE, device TEXT, minute INTEGER, sends INTEGER)",
     );
-    if (!this.sql("PRAGMA table_info(invites)").some((column) => column.name === "sandbox"))
+    const columns = this.sql("PRAGMA table_info(invites)").map((column) => column.name);
+    if (!columns.includes("showTitles"))
+      this.sql("ALTER TABLE invites ADD COLUMN showTitles INTEGER NOT NULL DEFAULT 0");
+    if (!columns.includes("sandbox"))
       this.sql("ALTER TABLE invites ADD COLUMN sandbox INTEGER NOT NULL DEFAULT 0");
     this.sql(
       "CREATE TABLE IF NOT EXISTS hosts (owner TEXT, machine TEXT, salt TEXT, grantHash TEXT UNIQUE, minute INTEGER, sends INTEGER, PRIMARY KEY(owner,machine))",
@@ -94,8 +97,9 @@ export class PushInvites {
       }
       if (
         !sql(
-          "UPDATE invites SET device=? WHERE owner=? AND sandbox=? RETURNING id",
+          "UPDATE invites SET device=?,showTitles=? WHERE owner=? AND sandbox=? RETURNING id",
           device,
+          input.showThreadTitles === true ? 1 : 0,
           owner,
           sandbox,
         ).length
@@ -132,7 +136,7 @@ export class PushInvites {
     }
     if (op !== "push") return fail(404);
     const host = sql(
-      "SELECT hosts.*, invites.device, invites.sandbox, invites.minute AS deviceMinute, invites.sends AS deviceSends FROM hosts JOIN invites USING(owner) WHERE grantHash=?",
+      "SELECT hosts.*, invites.device, invites.sandbox, invites.showTitles, invites.minute AS deviceMinute, invites.sends AS deviceSends FROM hosts JOIN invites USING(owner) WHERE grantHash=?",
       owner,
     )[0];
     if (!host || host.machine !== input.environmentId || !host.device) return fail(410);
@@ -150,6 +154,10 @@ export class PushInvites {
     sql("UPDATE invites SET minute=?, sends=? WHERE owner=?", minute, total + 1, host.owner);
     sql("DELETE FROM usage WHERE day<>?", day);
     sql("INSERT INTO usage VALUES(?,1) ON CONFLICT(day) DO UPDATE SET sends=sends+1", day);
-    return json({ device: host.device, sandbox: host.sandbox === 1 });
+    return json({
+      device: host.device,
+      sandbox: host.sandbox === 1,
+      showTitles: host.showTitles === 1,
+    });
   }
 }

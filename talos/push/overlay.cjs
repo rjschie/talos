@@ -19,6 +19,7 @@ module.exports = function push(file, source) {
         `HttpApiEndpoint.post("talosPush", "/api/talos/push", {
       headers: OptionalBearerHeaders,
       payload: Schema.Struct({
+        showThreadTitles: Schema.optionalKey(Schema.Boolean),
         onlyWhenNeeded: Schema.optionalKey(Schema.Boolean),`,
       );
       // A null device tells older hosts to unregister. They must reject grants instead.
@@ -34,7 +35,7 @@ module.exports = function push(file, source) {
     case "apps/server/src/cloud/http.ts":
       edit(
         "registerDevice(secrets, session.sessionId, payload.device)",
-        "registerDevice(secrets, session.sessionId, payload.device, payload.onlyWhenNeeded)",
+        "registerDevice(secrets, session.sessionId, payload.device, payload.onlyWhenNeeded, payload.showThreadTitles)",
       );
       break;
     case "apps/server/src/orchestration-v2/ProjectionStore.ts":

@@ -58,7 +58,7 @@ For a local iPhone build, run `bash talos/run-dev-ios.sh` and use `node talos/pu
 
 Share the printed link privately. Record its ID for revocation. The recipient pastes the link or code in Settings → Notifications on one iPhone. An unused code expires in seven days. Revoking its ID removes the phone and all its machine permissions. Issue a new invite for a replacement phone.
 
-The Worker stores the APNs token, hashed credentials, enabled environment IDs and usage counters. Hosts get a send credential scoped to that phone and environment. The Worker sends generic alerts with routing IDs. Invitations allow up to 32 machines per phone, 10 alerts per machine per minute, 30 per phone per minute and 5,000 total per UTC day. These limits apply to invited delivery only.
+The Worker stores the APNs token, hashed credentials, enabled environment IDs and usage counters. Hosts get a send credential scoped to that phone and environment. Alerts include routing IDs. Show thread titles is off by default. When enabled, the host sends the title and event type through Cloudflare and Apple. The Worker does not store titles. Invitations allow up to 32 machines per phone, 10 alerts per machine per minute, 30 per phone per minute and 5,000 total per UTC day. These limits apply to invited delivery only.
 
 ### Manually configured hosts
 

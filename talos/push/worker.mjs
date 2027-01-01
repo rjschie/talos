@@ -36,6 +36,28 @@ async function providerToken(env, now, sandbox) {
 
 const reply = (status) => new Response(null, { status });
 const id = /^[a-zA-Z0-9_:-]{1,128}$/;
+const messages = new Map([
+  ["waiting_for_approval", "Approval required."],
+  ["waiting_for_input", "Waiting for your input."],
+  ["completed", "Task completed."],
+  ["failed", "Task failed."],
+]);
+
+function validPayload(input, size) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  const { preview } = input;
+  if (preview === undefined) return Object.keys(input).length === size;
+  return (
+    Object.keys(input).length === size + 1 &&
+    typeof preview?.title === "string" &&
+    preview.title.trim() !== "" &&
+    Array.from(preview.title).length <= 100 &&
+    !/[\p{Cc}\u2028\u2029]/u.test(preview.title) &&
+    messages.has(preview.phase) &&
+    Object.keys(preview).length === 2
+  );
+}
+
 const hex = /^[a-f0-9]{64}$/;
 
 export default {
@@ -69,10 +91,11 @@ export default {
         .clone()
         .json()
         .catch(() => null);
-      if (!input || Object.keys(input).length !== 4 || "device" in Object(input)) return reply(400);
+      if (!validPayload(input, 4) || "device" in input) return reply(400);
       const result = await directory.fetch(request);
       if (!result.ok) return reply(result.status);
-      const { device, sandbox } = await result.json();
+      const { device, sandbox, showTitles } = await result.json();
+      if (!showTitles) delete input.preview;
       return deliver({ ...input, device }, env, sandbox);
     }
     return deliver(await request.json().catch(() => null), env);
@@ -80,7 +103,7 @@ export default {
 };
 
 async function deliver(input, env, sandbox = false) {
-  if (!input || Object.keys(input).length !== 5) return reply(400);
+  if (!validPayload(input, 5)) return reply(400);
   const { device, environmentId, threadId, event, expires } = input;
   const now = Math.floor(Date.now() / 1000);
   if (
@@ -94,6 +117,9 @@ async function deliver(input, env, sandbox = false) {
     expires > now + 330
   )
     return reply(400);
+  const alert = input.preview
+    ? { title: input.preview.title, body: messages.get(input.preview.phase) }
+    : { title: "Talos", body: "A thread has an update." };
   const jwt = await providerToken(env, now, sandbox).catch(() => null);
   if (!jwt)
     return sandbox ? Response.json({ reason: "SigningFailed" }, { status: 503 }) : reply(503);
@@ -112,7 +138,7 @@ async function deliver(input, env, sandbox = false) {
         "content-type": "application/json",
       },
       body: JSON.stringify({
-        aps: { alert: { title: "Talos", body: "A thread has an update." }, sound: "default" },
+        aps: { alert, sound: "default" },
         body: { environmentId, threadId },
       }),
     });

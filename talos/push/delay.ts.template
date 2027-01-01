@@ -15,7 +15,7 @@
           (terminal ? current.latestRunId : latest.waitRequestId) !== identity) return;
       const forceCompletion = state.phase === "completed" && Option.isSome(settings) &&
         (yield* settings.value.getSettings).completionThreadIds?.includes(threadId) === true;
-      yield* push({ environmentId, threadId, phase: state.phase, identity, timestamp, sessions, forceCompletion });
+      yield* push({ environmentId, threadId, title: current.title, phase: state.phase, identity, timestamp, sessions, forceCompletion });
     }).pipe(
       Effect.ensuring(Effect.sync(() => pendingPush.delete(event))),
       Effect.catchCause(() => Effect.logWarning("Talos push unavailable")),
