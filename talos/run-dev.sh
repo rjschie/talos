@@ -13,6 +13,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 export RUSTUP_TOOLCHAIN=1.95.0
 export T3CODE_DESKTOP_KEEP_OTHER_DEV_APPS=1
 unset T3CODE_DESKTOP_DEV_REMOTE_T3_SERVER_ENTRY_PATH T3CODE_DESKTOP_HTTPS_ENDPOINTS
+launcherThread=${T3CODE_THREAD_ID:-}
 if [[ $mode == dev && -n ${T3CODE_THREAD_ID:-} ]]; then export TALOS_DEV_THREAD_ID="$T3CODE_THREAD_ID"; fi
 if [[ $mode == dev:desktop && -n ${T3CODE_THREAD_ID:-}${CODEX_THREAD_ID:-} ]]; then
   export TALOS_DEV_BACKGROUND="${TALOS_DEV_BACKGROUND:-1}"
@@ -139,6 +140,20 @@ fi
 if [[ $prepareOnly == 1 ]]; then exit 0; fi
 if [[ -d "$studio" ]]; then start_studio; fi
 rm -f "$dev/preparing" apps/server/node_modules/.talos-server-resolutions
+# Use the source checkout. The disposable build has its own snapshot commit.
+VITE_TALOS_DEV_BRANCH=$(git -C "$root" branch --show-current)
+export VITE_TALOS_DEV_BRANCH="${VITE_TALOS_DEV_BRANCH:-${root##*/}}"
+unset TALOS_DEV_TITLE
+if [[ $mode == dev:desktop && -n "$launcherThread" ]]; then
+  # Keep the host thread title out of the web bundle served to remote clients.
+  TALOS_DEV_TITLE=$(node --disable-warning=ExperimentalWarning -e '
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(process.argv[1], { readOnly: true });
+    const row = db.prepare("SELECT title FROM orchestration_v2_projection_threads WHERE thread_id = ?").get(process.argv[2]);
+    process.stdout.write(row?.title.trim() ?? "");
+  ' "$settingsSource/statev2.sqlite" "$launcherThread" 2>/dev/null || true)
+  export TALOS_DEV_TITLE
+fi
 node talos/watch-dev.cjs "$root" "$mode" &
 watcher=$!
 TALOS_DEV_SESSION="$snapshot" node scripts/dev-runner.ts "$mode" --home-dir "$TALOS_HOME" --no-seed

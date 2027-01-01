@@ -533,6 +533,42 @@ Step "Setting up the`,
       /(persistComposerContextStrip: Schema.Boolean.pipe\(\s*Schema.withDecodingDefault\(Effect.succeed\()false/,
       "$1true",
     );
+  if (devBuild && file === "apps/desktop/src/preload.ts") {
+    const bridge = 'contextBridge.exposeInMainWorld("desktopBridge", {';
+    assert.ok(text.includes(bridge), file);
+    text = text.replace(
+      bridge,
+      `if (process.env.TALOS_DEV_TITLE) {
+  contextBridge.exposeInMainWorld("talosDevTitle", process.env.TALOS_DEV_TITLE);
+}
+
+${bridge}`,
+    );
+  }
+  if (devBuild && file === "apps/web/src/branding.ts") {
+    text += `
+export const devBranch = import.meta.env.VITE_TALOS_DEV_BRANCH;
+export const devTitle = (globalThis as { talosDevTitle?: string }).talosDevTitle;
+export const devLabel = devTitle || devBranch?.split("/").pop()?.replace(/[-_]+/g, " ");
+`;
+  }
+  if (devBuild && file === "apps/web/src/components/Sidebar.tsx") {
+    const header = "      <SidebarChromeHeader isElectron={isElectron} />";
+    assert.ok(text.includes(header), file);
+    text =
+      'import { devBranch, devLabel, devTitle } from "../branding";\n' +
+      text.replace(
+        header,
+        String.raw`${header}
+      {devBranch && (
+        <div className="mx-3 mb-1 flex shrink-0 items-center gap-2 text-xs"
+          title={[devTitle, devBranch].filter(Boolean).join("\n")}>
+          <span className="rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary">Dev</span>
+          <span className="truncate text-muted-foreground" dir="auto">{devLabel}</span>
+        </div>
+      )}`,
+      );
+  }
   if (devBuild && file === "apps/web/src/components/DevReplayHost.tsx") {
     const primary = "const environmentId = usePrimaryEnvironmentId();";
     assert.ok(text.includes(primary), file);
@@ -640,8 +676,62 @@ Step "Setting up the`,
       const paths = yield* Path.Path;
       yield* fs.writeFileString(paths.join(config.baseDir, "web-requested"), "").pipe(Effect.ignore);`,
     );
-  if (devBuild && file === "apps/desktop/scripts/electron-launcher.mjs")
+  if (devBuild && file === "apps/desktop/scripts/electron-launcher.mjs") {
+    const cached =
+      "if (writeDevelopmentLauncherScript(launcherBinaryPath, runtimeElectronBinaryPath)) {";
+    const plist = "CFBundleDisplayName: APP_DISPLAY_NAME,\n    CFBundleName: APP_DISPLAY_NAME,";
+    const target =
+      "const targetAppBundlePath = NodePath.join(runtimeDir, `${APP_DISPLAY_NAME}.app`);";
+    const suffix = "const devBundleIdSuffix = NodePath.basename(repoRoot)";
+    for (const anchor of [cached, plist, target, suffix]) assert.ok(text.includes(anchor), file);
     text = text
+      .replace(
+        "const APP_BUNDLE_ID =",
+        String.raw`// The Dock uses the .app filename, while the menu bar reads the bundle name.
+function devBundleName() {
+  const branch = process.env.VITE_TALOS_DEV_BRANCH?.split("/").pop()?.replace(/[-_]+/g, " ");
+  const topic = (process.env.TALOS_DEV_TITLE || branch || "")
+    .replace(/[/\\:\x00-\x1f]/g, " ").trim()
+    .replace(/^(?:add|fix|show|update|implement|improve|support)\s+/i, "")
+    .replace(/^Talos Dev\s+/i, "")
+    .replace(/\s+/g, " ");
+  const words = topic.split(" ");
+  const short = topic.length > 22 && words.length > 2 ? words[0] + " " + words.at(-1) : topic;
+  const label = short.charAt(0).toUpperCase() + short.slice(1);
+  const display = label.length > 22 ? label.slice(0, 21).trimEnd() + "…" : label;
+  return display ? "Talos · " + display : APP_DISPLAY_NAME;
+}
+const bundleName = isDevelopment ? devBundleName() : APP_DISPLAY_NAME;
+const APP_BUNDLE_ID =`,
+      )
+      .replace(
+        suffix,
+        "const devBundleIdSuffix = (process.env.T3CODE_DEV_INSTANCE || NodePath.basename(repoRoot))",
+      )
+      .replace(
+        target,
+        `const previous = isDevelopment && NodeFS.existsSync(runtimeDir)
+    ? NodeFS.readdirSync(runtimeDir).find(name =>
+        name === APP_DISPLAY_NAME + ".app" || (name.startsWith("Talos · ") && name.endsWith(".app")))
+    : undefined;
+  const filename = previous && process.env.TALOS_PREPARE_DESKTOP ? previous : bundleName + ".app";
+  const targetAppBundlePath = NodePath.join(runtimeDir, filename);
+  if (previous && previous !== filename && !NodeFS.existsSync(targetAppBundlePath)) {
+    NodeFS.renameSync(NodePath.join(runtimeDir, previous), targetAppBundlePath);
+  }`,
+      )
+      .replace(plist, "CFBundleDisplayName: bundleName,\n    CFBundleName: bundleName,")
+      .replace(
+        cached,
+        `const info = NodePath.join(targetAppBundlePath, "Contents", "Info.plist");
+      const renamed = !process.env.TALOS_PREPARE_DESKTOP &&
+        NodeChildProcess.execFileSync("plutil", ["-extract", "CFBundleName", "raw", info], { encoding: "utf8" }).trim() !== bundleName;
+      if (renamed) {
+        setPlistString(info, "CFBundleName", bundleName);
+        setPlistString(info, "CFBundleDisplayName", bundleName);
+      }
+      if (writeDevelopmentLauncherScript(launcherBinaryPath, runtimeElectronBinaryPath) || renamed) {`,
+      )
       .replace(
         "Boolean(process.env.VITE_DEV_SERVER_URL)",
         "Boolean(process.env.VITE_DEV_SERVER_URL || process.env.TALOS_PREPARE_DESKTOP)",
@@ -650,6 +740,7 @@ Step "Setting up the`,
         "function registerMacLauncherBundle(appBundlePath) {",
         "let registered = false;\n$&\n  if (registered || process.env.TALOS_PREPARE_DESKTOP) return;\n  registered = true;",
       );
+  }
   if (devBuild && file === "apps/desktop/vite.config.ts")
     text = text
       .replace("clean: true,", "clean: false,")
