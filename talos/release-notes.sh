@@ -10,23 +10,51 @@ cat <<NOTES
 **[macOS · Apple silicon]($base/Talos-$VERSION-arm64.dmg)** | **[Windows · x64]($base/Talos-$VERSION-x64.exe)** | **[Linux · AppImage]($base/Talos-x86_64.AppImage)** | **[Debian / Ubuntu · x64]($base/Talos-$VERSION-amd64.deb)**
 
 The Mac app is signed and notarized. The Windows installer is unsigned. Both Linux downloads are for x64. [Verify a download]($base/SHA256SUMS).
+
+### Standalone server
+
+<details>
+<summary>To run Talos without the desktop app, use the install scripts. Expand this section to copy the commands directly.</summary>
+
+#### Linux / macOS:
+
+\`\`\`bash
+curl -fsSL $base/install.sh | sh
+\`\`\`
+
+#### Windows:
+
+\`\`\`powershell
+irm $base/install.ps1 | iex
+\`\`\`
+
+</details>
+
+### Update
+
+- On desktop, choose **Check for Updates...** from the **Talos** menu on macOS or **Help** on Windows and Linux. Follow the prompts to restart.
+- For a standalone server, run \`talos update\` on the host and confirm the restart when prompted.
 NOTES
 
 notes="talos/release-notes/$tag.md"
 notes_size=0
+# Only sync merges carry this trailer. Manual patch releases keep their reviewed notes.
+sync_tag=$(git show -s --format='%(trailers:key=Talos-Release,valueonly)' "$COMMIT")
+if [[ -s "$notes" || "$sync_tag" == "$tag" ]] && ! grep -sFxq "## What's changed" "$notes"; then
+  printf "\n## What's changed\n"
+fi
 if [[ -s "$notes" ]]; then
   echo
   cat "$notes"
   notes_size=$(wc -c < "$notes")
 fi
 
-# Only sync merges carry this trailer. Manual patch releases keep their reviewed notes.
-if [[ "$(git show -s --format='%(trailers:key=Talos-Release,valueonly)' "$COMMIT")" == "$tag" ]]; then
+if [[ "$sync_tag" == "$tag" ]]; then
   previous=$(git show "$COMMIT^1:talos/upstream" | cut -d' ' -f1)
   url="https://github.com/pingdotgg/t3code/releases/tag/$upstream"
   cat <<NOTES
 
-## Upstream update
+### Upstream update
 
 Updated T3 Code from $previous to [$upstream]($url).
 NOTES
@@ -47,10 +75,6 @@ NOTES
 fi
 
 cat <<NOTES
-
-## Standalone server
-
-Install the Talos CLI with [install.sh]($base/install.sh) on macOS or Linux, or [install.ps1]($base/install.ps1) on Windows. The desktop app includes its own server.
 
 ## Build
 
