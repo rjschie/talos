@@ -678,6 +678,13 @@ Step "Setting up the`,
       "",
     );
     assert.ok(!text.includes("window.webContents.openDevTools("), file);
+    const splash = "const showConnectingSplash = Effect.gen(function* () {";
+    const reveal = "pendingMainReveals.delete(window);";
+    assert.ok(text.includes(splash) && text.includes(reveal), file);
+    // Keep the hidden renderer running for automation. Dock activation can still reveal it.
+    text = text
+      .replace(splash, '$&\n    if (env.TALOS_DEV_BACKGROUND === "1") return;')
+      .replace(reveal, '$&\n      if (env.TALOS_DEV_BACKGROUND === "1") return;');
   }
   if (devBuild && file === "packages/shared/src/HostProcess.ts") {
     // Resolving the Mac's own Bonjour name prompts for LAN access during SSH discovery.

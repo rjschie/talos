@@ -11,6 +11,8 @@ mise exec -- pnpm install --frozen-lockfile
 bash talos/run-dev.sh
 ```
 
+Talos and Codex agent launches keep the desktop window hidden. Click its Dock icon to show it, or set `TALOS_DEV_BACKGROUND=0` to show it at launch. For background automation, run `T3CODE_DESKTOP_REMOTE_DEBUGGING_PORT=0 bash talos/run-dev.sh` and read the local port from the first line of `.talos/dev/profile/electron/DevToolsActivePort`.
+
 Use `bash talos/run-dev.sh --web` for browser development. Desktop and web share a build directory and profile, so run one at a time. Each worktree keeps its own Dev data under `.talos/dev/profile`. Removing the worktree deletes that data.
 
 ## Where to make changes
