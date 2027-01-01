@@ -54,7 +54,7 @@ node talos/push/invite.mjs list
 node talos/push/invite.mjs revoke <id>
 ```
 
-For a local iPhone build, run `bash talos/run-dev-ios.sh` and use `node talos/push/invite.mjs create --dev`. Redeem that invite in Talos Dev. The Worker routes these devices to Apple's sandbox with the `com.rjschie.talos.dev` topic. The Apple signing key must support sandbox delivery for this app. Regular invites and manually configured hosts stay on production APNs.
+For a local iPhone build, run `bash talos/run-dev-ios.sh` and use `node talos/push/invite.mjs create --dev`. Redeem that invite in Talos Dev. The Worker routes these devices to Apple's sandbox with the `com.rjschie.talos.dev` topic. Set the Worker secrets `APNS_SANDBOX_KEY_ID` and `APNS_SANDBOX_PRIVATE_KEY` using a sandbox APNs key for this app on the same Apple team. Regular invites and manually configured hosts stay on production APNs.
 
 Share the printed link privately. Record its ID for revocation. The recipient pastes the link or code in Settings → Notifications on one iPhone. An unused code expires in seven days. Revoking its ID removes the phone and all its machine permissions. Issue a new invite for a replacement phone.
 

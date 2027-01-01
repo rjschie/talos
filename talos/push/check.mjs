@@ -123,12 +123,30 @@ await v2("create", { code: devCode, sandbox: true });
 NodeAssert.equal((await v2("sync", { ...sync, code: devCode }, owner)).status, 403);
 const dev = await (await v2("sync", { ...sync, code: devCode, sandbox: true }, owner)).json();
 NodeAssert.equal((await v2("sync", sync, owner)).status, 403);
+NodeAssert.equal((await send(dev.grants.environment)).status, 503);
+const devKey = NodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+env.APNS_SANDBOX_KEY_ID = "sandbox";
+env.APNS_SANDBOX_PRIVATE_KEY = devKey.privateKey.export({ type: "pkcs8", format: "pem" });
 globalThis.fetch = async (url, { headers }) => {
+  const [header, payload, signature] = headers.authorization.slice(7).split(".");
+  NodeAssert.equal(JSON.parse(Buffer.from(header, "base64url")).kid, "sandbox");
+  NodeAssert.ok(
+    NodeCrypto.verify(
+      "sha256",
+      Buffer.from(header + "." + payload),
+      { key: devKey.publicKey, dsaEncoding: "ieee-p1363" },
+      Buffer.from(signature, "base64url"),
+    ),
+  );
   NodeAssert.equal(url, "https://api.sandbox.push.apple.com/3/device/" + input.device);
   NodeAssert.equal(headers["apns-topic"], "com.rjschie.talos.dev");
   return new Response();
 };
 NodeAssert.equal((await send(dev.grants.environment)).status, 204);
+globalThis.fetch = async () => Response.json({ reason: "InvalidProviderToken" }, { status: 403 });
+const rejected = await send(dev.grants.environment);
+NodeAssert.equal(rejected.status, 503);
+NodeAssert.deepEqual(await rejected.json(), { reason: "InvalidProviderToken" });
 db.close();
 const page = site.fetch(new Request("https://talos-ai.app/invite/push/#" + code));
 NodeAssert.equal(page.status, 200);

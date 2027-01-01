@@ -6,12 +6,15 @@ const base64url = (bytes) =>
     .replaceAll("/", "_")
     .replace(/=+$/, "");
 const json = (value) => base64url(encode.encode(JSON.stringify(value)));
-let cached;
+const tokens = new Map();
 
-async function providerToken(env, now) {
-  if (cached?.key === env.APNS_KEY_ID && now >= cached.time && now - cached.time < 2700)
-    return cached.token;
-  const pem = env.APNS_PRIVATE_KEY.replace(/-----[^-]+-----|\s/g, "");
+async function providerToken(env, now, sandbox) {
+  const keyId = sandbox ? env.APNS_SANDBOX_KEY_ID : env.APNS_KEY_ID;
+  const privateKey = sandbox ? env.APNS_SANDBOX_PRIVATE_KEY : env.APNS_PRIVATE_KEY;
+  if (!keyId || !privateKey) return null;
+  const cached = tokens.get(sandbox);
+  if (cached?.key === keyId && now >= cached.time && now - cached.time < 2700) return cached.token;
+  const pem = privateKey.replace(/-----[^-]+-----|\s/g, "");
   const key = await crypto.subtle.importKey(
     "pkcs8",
     Uint8Array.from(atob(pem), (c) => c.charCodeAt(0)),
@@ -20,14 +23,14 @@ async function providerToken(env, now) {
     ["sign"],
   );
   const input =
-    json({ alg: "ES256", kid: env.APNS_KEY_ID }) + "." + json({ iss: env.APNS_TEAM_ID, iat: now });
+    json({ alg: "ES256", kid: keyId }) + "." + json({ iss: env.APNS_TEAM_ID, iat: now });
   const signature = await crypto.subtle.sign(
     { name: "ECDSA", hash: "SHA-256" },
     key,
     encode.encode(input),
   );
   const token = input + "." + base64url(signature);
-  cached = { key: env.APNS_KEY_ID, time: now, token };
+  tokens.set(sandbox, { key: keyId, time: now, token });
   return token;
 }
 
@@ -91,8 +94,9 @@ async function deliver(input, env, sandbox = false) {
     expires > now + 330
   )
     return reply(400);
-  const jwt = await providerToken(env, now).catch(() => null);
-  if (!jwt) return reply(503);
+  const jwt = await providerToken(env, now, sandbox).catch(() => null);
+  if (!jwt)
+    return sandbox ? Response.json({ reason: "SigningFailed" }, { status: 503 }) : reply(503);
   try {
     const origin = sandbox ? "https://api.sandbox.push.apple.com" : "https://api.push.apple.com";
     const response = await fetch(origin + "/3/device/" + device, {
@@ -120,8 +124,11 @@ async function deliver(input, env, sandbox = false) {
       reason === "DeviceTokenNotForTopic"
     )
       return reply(410);
-    if (reason === "ExpiredProviderToken") cached = undefined;
-    return reply(response.status === 403 ? 503 : 502);
+    if (reason === "ExpiredProviderToken") tokens.delete(sandbox);
+    const status = response.status === 403 ? 503 : 502;
+    if (sandbox && typeof reason === "string" && /^[A-Za-z0-9]{1,64}$/.test(reason))
+      return Response.json({ reason }, { status });
+    return reply(status);
   } catch {
     return reply(500);
   }
