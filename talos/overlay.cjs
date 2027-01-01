@@ -46,6 +46,7 @@ function mobileSeed(theme) {
 
 function mobileConfig(source, version) {
   return source
+    .replace("  plugins: [", '  plugins: [\n    ["expo-dev-client", { toolsButton: false }],')
     .replace(
       /repoEnv.T3CODE_MOBILE_VERSION \?\? "[\d.]+"/,
       `repoEnv.T3CODE_MOBILE_VERSION ?? "${version}"`,
@@ -1054,6 +1055,7 @@ function apply(dir, files) {
   expect("apps/mobile/app.config.ts", `repoEnv.T3CODE_MOBILE_VERSION ?? "${version}"`);
   expect("apps/mobile/app.config.ts", 'scheme: "talos"');
   expect("apps/mobile/app.config.ts", product.id);
+  expect("apps/mobile/app.config.ts", '["expo-dev-client", { toolsButton: false }]');
   expect("apps/mobile/app.config.ts", "https://talos-ota.rjschie.workers.dev/ios");
   const installer = "scripts/mobile-native-client.ts";
   expect(installer, product.id + ".dev");
