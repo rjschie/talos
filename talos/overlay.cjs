@@ -896,6 +896,7 @@ const APP_BUNDLE_ID =`,
   if (!/^0\.1\.1[2-6]$/.test(version)) {
     text = require("./preview-lifecycle.cjs")(file, text);
     text = require("./cleanup-settings.cjs")(file, text);
+    text = require("./windows-startup.cjs")(file, text);
   }
   text = privacy.transform(file, text);
   text = require("./project-config.cjs")(file, text);
