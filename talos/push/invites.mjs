@@ -17,6 +17,8 @@ export class PushInvites {
     this.sql(
       "CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, code TEXT UNIQUE, expires INTEGER, owner TEXT UNIQUE, device TEXT, minute INTEGER, sends INTEGER)",
     );
+    if (!this.sql("PRAGMA table_info(invites)").some((column) => column.name === "sandbox"))
+      this.sql("ALTER TABLE invites ADD COLUMN sandbox INTEGER NOT NULL DEFAULT 0");
     this.sql(
       "CREATE TABLE IF NOT EXISTS hosts (owner TEXT, machine TEXT, salt TEXT, grantHash TEXT UNIQUE, minute INTEGER, sends INTEGER, PRIMARY KEY(owner,machine))",
     );
@@ -31,6 +33,7 @@ export class PushInvites {
     if (!input || typeof input !== "object") return fail(400);
     const sql = this.sql;
     const now = Date.now();
+    const sandbox = input.sandbox === true ? 1 : 0;
     if (["create", "list", "revoke"].includes(op)) {
       if (key !== this.env.TALOS_PUSH_ADMIN) return fail(403);
       sql("DELETE FROM invites WHERE owner IS NULL AND expires <= ?", now);
@@ -39,10 +42,11 @@ export class PushInvites {
         const id = random();
         const expires = now + 7 * 86400000;
         sql(
-          "INSERT INTO invites(id,code,expires) VALUES(?,?,?)",
+          "INSERT INTO invites(id,code,expires,sandbox) VALUES(?,?,?,?)",
           id,
           await digest(input.code),
           expires,
+          sandbox,
         );
         return json({ id, expires: new Date(expires).toISOString() });
       }
@@ -55,7 +59,7 @@ export class PushInvites {
       }
       return json(
         sql(
-          "SELECT id, CASE WHEN owner IS NULL THEN datetime(expires/1000,'unixepoch') ELSE 'redeemed' END AS status, (SELECT COUNT(*) FROM hosts WHERE hosts.owner=invites.owner) AS machines FROM invites",
+          "SELECT id, sandbox, CASE WHEN owner IS NULL THEN datetime(expires/1000,'unixepoch') ELSE 'redeemed' END AS status, (SELECT COUNT(*) FROM hosts WHERE hosts.owner=invites.owner) AS machines FROM invites",
         ),
       );
     }
@@ -78,16 +82,24 @@ export class PushInvites {
         const hash = await digest(code);
         if (
           !sql(
-            "UPDATE OR IGNORE invites SET owner=? WHERE code=? AND ((owner IS NULL AND expires>?) OR owner=?) RETURNING id",
+            "UPDATE OR IGNORE invites SET owner=? WHERE code=? AND sandbox=? AND ((owner IS NULL AND expires>?) OR owner=?) RETURNING id",
             owner,
             hash,
+            sandbox,
             now,
             owner,
           ).length
         )
           return fail(403);
       }
-      if (!sql("UPDATE invites SET device=? WHERE owner=? RETURNING id", device, owner).length)
+      if (
+        !sql(
+          "UPDATE invites SET device=? WHERE owner=? AND sandbox=? RETURNING id",
+          device,
+          owner,
+          sandbox,
+        ).length
+      )
         return fail(403);
       const active = device ? machines : [];
       for (const row of sql("SELECT machine FROM hosts WHERE owner=?", owner))
@@ -120,7 +132,7 @@ export class PushInvites {
     }
     if (op !== "push") return fail(404);
     const host = sql(
-      "SELECT hosts.*, invites.device, invites.minute AS deviceMinute, invites.sends AS deviceSends FROM hosts JOIN invites USING(owner) WHERE grantHash=?",
+      "SELECT hosts.*, invites.device, invites.sandbox, invites.minute AS deviceMinute, invites.sends AS deviceSends FROM hosts JOIN invites USING(owner) WHERE grantHash=?",
       owner,
     )[0];
     if (!host || host.machine !== input.environmentId || !host.device) return fail(410);
@@ -138,6 +150,6 @@ export class PushInvites {
     sql("UPDATE invites SET minute=?, sends=? WHERE owner=?", minute, total + 1, host.owner);
     sql("DELETE FROM usage WHERE day<>?", day);
     sql("INSERT INTO usage VALUES(?,1) ON CONFLICT(day) DO UPDATE SET sends=sends+1", day);
-    return json({ device: host.device });
+    return json({ device: host.device, sandbox: host.sandbox === 1 });
   }
 }

@@ -69,14 +69,14 @@ export default {
       if (!input || Object.keys(input).length !== 4 || "device" in Object(input)) return reply(400);
       const result = await directory.fetch(request);
       if (!result.ok) return reply(result.status);
-      input.device = (await result.json()).device;
-      return deliver(input, env);
+      const { device, sandbox } = await result.json();
+      return deliver({ ...input, device }, env, sandbox);
     }
     return deliver(await request.json().catch(() => null), env);
   },
 };
 
-async function deliver(input, env) {
+async function deliver(input, env, sandbox = false) {
   if (!input || Object.keys(input).length !== 5) return reply(400);
   const { device, environmentId, threadId, event, expires } = input;
   const now = Math.floor(Date.now() / 1000);
@@ -94,12 +94,13 @@ async function deliver(input, env) {
   const jwt = await providerToken(env, now).catch(() => null);
   if (!jwt) return reply(503);
   try {
-    const response = await fetch("https://api.push.apple.com/3/device/" + device, {
+    const origin = sandbox ? "https://api.sandbox.push.apple.com" : "https://api.push.apple.com";
+    const response = await fetch(origin + "/3/device/" + device, {
       method: "POST",
       redirect: "manual",
       headers: {
         authorization: "bearer " + jwt,
-        "apns-topic": "com.rjschie.talos",
+        "apns-topic": sandbox ? "com.rjschie.talos.dev" : "com.rjschie.talos",
         "apns-push-type": "alert",
         "apns-priority": "10",
         "apns-expiration": String(expires),

@@ -32,6 +32,7 @@ const post = async (data, credential = key) => {
 let calls = 0;
 globalThis.fetch = async (url, { headers, body }) => {
   calls++;
+  NodeAssert.equal(headers["apns-topic"], "com.rjschie.talos");
   NodeAssert.equal(url, "https://api.push.apple.com/3/device/" + input.device);
   const [header, payload, signature] = headers.authorization.slice(7).split(".");
   NodeAssert.ok(
@@ -91,6 +92,7 @@ const { id } = await (await v2("create", { code })).json();
 NodeAssert.equal((await v2("list", {}, owner)).status, 403);
 const sync = { device: input.device, machines: [input.environmentId, "second"] };
 const redeem = (credential) => v2("sync", { ...sync, code }, credential);
+NodeAssert.equal((await v2("sync", { ...sync, code, sandbox: true }, owner)).status, 403);
 const { grants } = await (await redeem(owner)).json();
 NodeAssert.deepEqual((await (await redeem(owner)).json()).grants, grants);
 NodeAssert.equal((await redeem("4".repeat(64))).status, 403);
@@ -116,6 +118,17 @@ NodeAssert.equal(calls, 1);
 await v2("create", { code });
 db.exec("UPDATE invites SET expires=0");
 NodeAssert.equal((await redeem(owner)).status, 403);
+const devCode = "e".repeat(32);
+await v2("create", { code: devCode, sandbox: true });
+NodeAssert.equal((await v2("sync", { ...sync, code: devCode }, owner)).status, 403);
+const dev = await (await v2("sync", { ...sync, code: devCode, sandbox: true }, owner)).json();
+NodeAssert.equal((await v2("sync", sync, owner)).status, 403);
+globalThis.fetch = async (url, { headers }) => {
+  NodeAssert.equal(url, "https://api.sandbox.push.apple.com/3/device/" + input.device);
+  NodeAssert.equal(headers["apns-topic"], "com.rjschie.talos.dev");
+  return new Response();
+};
+NodeAssert.equal((await send(dev.grants.environment)).status, 204);
 db.close();
 const page = site.fetch(new Request("https://talos-ai.app/invite/push/#" + code));
 NodeAssert.equal(page.status, 200);
