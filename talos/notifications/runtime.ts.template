@@ -1,0 +1,26 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { AgentAlert } from "@t3tools/contracts/orchestrationV2";
+
+export function completionPatch(
+  ids: readonly ThreadId[] = [],
+  threadId: ThreadId,
+  enabled: boolean,
+) {
+  const others = ids.filter((id) => id !== threadId);
+  return { completionThreadIds: enabled ? [...others, threadId] : others };
+}
+
+type Receiver = (environmentId: EnvironmentId, alert: AgentAlert) => void;
+let receiver: Receiver | undefined;
+
+export function registerDesktopAlerts(receive: Receiver) {
+  receiver = receive;
+  return () => {
+    if (receiver === receive) receiver = undefined;
+  };
+}
+
+export const alertSubscription = () => (receiver ? { desktopAlerts: true as const } : {});
+export function receiveAlert(environmentId: EnvironmentId, alert: AgentAlert) {
+  receiver?.(environmentId, alert);
+}

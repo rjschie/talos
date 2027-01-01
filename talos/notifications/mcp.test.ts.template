@@ -1,0 +1,38 @@
+it.effect("notify_user notifies connected desktops and links the caller's thread", () =>
+  Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const alerts = yield* ThreadAlerts;
+    const call = (device: string, invocation = scope) =>
+      server
+        .callTool({ name: "notify_user", arguments: { device, message: "Tests passed" } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, invocation),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+    expect((yield* call("desktop")).isError).toBe(true);
+    const desktop = yield* Effect.forkScoped(Stream.runHead(alerts.subscribe()), {
+      startImmediately: true,
+    });
+    const result = yield* call("desktop");
+    expect(result.structuredContent).toEqual({ desktop: 1 });
+    expect(yield* Fiber.join(desktop)).toMatchObject({
+      value: { kind: "agent-alert", threadId, message: "Tests passed" },
+    });
+    expect(yield* call("desktop", clientScope("full-access")).pipe(Effect.flip)).toMatchObject({
+      _tag: "InvalidParams",
+    });
+    expect(yield* call("unknown").pipe(Effect.flip)).toMatchObject({ _tag: "InvalidParams" });
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      McpHttpServer.layerMessageToolkit.pipe(
+        Layer.provideMerge(Layer.succeed(ThreadAlerts, makeAlerts())),
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provideMerge(McpProviderSessions.layer),
+        Layer.provide(
+          layerCoreSupport({ seedThreads: [McpToolAccessTestkit.liveThreadShell(threadId)] }),
+        ),
+      ),
+    ),
+  ),
+);

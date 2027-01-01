@@ -20,13 +20,20 @@ function catalogs(app) {
   execFileSync("vp", ["run", "i18n:generate"], { cwd, stdio: "inherit" });
   const remap = Object.entries(load("en.json")).map(([key, value]) => {
     const original = keys.get(JSON.stringify(value));
+    if (!original && require("./notifications/messages.cjs")("en", value))
+      return [key, null, value];
     assert.ok(original, app + ": cannot match translation " + JSON.stringify(value));
     return [key, original];
   });
   for (const [file, messages] of before) {
     if (file === "en.json") continue;
     const next = {};
-    for (const [key, original] of remap) {
+    for (const [key, original, extra] of remap) {
+      if (extra) {
+        next[key] = require("./notifications/messages.cjs")(path.basename(file, ".json"), extra);
+        assert.ok(next[key], file + ": missing " + extra);
+        continue;
+      }
       assert.ok(Object.hasOwn(messages, original), file + ": missing " + original);
       next[key] = messages[original];
     }

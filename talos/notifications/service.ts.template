@@ -1,0 +1,32 @@
+import type { AgentAlert } from "@t3tools/contracts/orchestrationV2";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+
+export function makeAlerts() {
+  const clients = new Set<Queue.Queue<AgentAlert>>();
+  const subscribe = () =>
+    Stream.unwrap(
+      Effect.acquireRelease(
+        Queue.sliding<AgentAlert>(8).pipe(
+          Effect.tap((queue) => Effect.sync(() => clients.add(queue))),
+        ),
+        (queue) => Effect.sync(() => clients.delete(queue)),
+      ).pipe(Effect.map((queue) => Stream.fromQueue(queue))),
+    );
+  const notify = (request: Omit<AgentAlert, "kind">) =>
+    Effect.sync(() => {
+      const alert: AgentAlert = { kind: "agent-alert", ...request };
+      for (const queue of clients) Queue.offerUnsafe(queue, alert);
+      return { desktop: clients.size };
+    });
+  return { subscribe, notify };
+}
+
+export class ThreadAlerts extends Context.Service<ThreadAlerts, ReturnType<typeof makeAlerts>>()(
+  "talos/ThreadAlerts",
+) {}
+
+export const layer = Layer.sync(ThreadAlerts, makeAlerts);
