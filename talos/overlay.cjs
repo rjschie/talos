@@ -1,4 +1,5 @@
 // Before the next large addition, split CLI installation, packaging and branding into separate modules.
+const notifications = require("./notifications/overlay.cjs");
 const links = require("./links/overlay.cjs");
 const wrapped = require("./wrapped.cjs");
 const privacy = require("./privacy.cjs");
@@ -814,7 +815,9 @@ Step "Setting up the`,
   if (!/^0\.1\.1[2-5]$/.test(version)) {
     text = require("./connected-desktop/overlay.cjs")(file, text);
   }
-  return require("./import-overlay.cjs")(file, text);
+  text = require("./import-overlay.cjs")(file, text);
+  // Earlier releases lack the quiet-mode switch.
+  return /^0\.1\.1[2-6]$/.test(version) ? text : notifications.transform(file, text);
 }
 
 function isSource(file) {
@@ -862,6 +865,13 @@ function apply(dir, files) {
       file + ": upstream app scheme",
     );
     if (original !== updated) fs.writeFileSync(target, updated);
+  }
+  if (!/^0\.1\.1[2-6]$/.test(version) && files.includes("apps/server/src/server.ts")) {
+    fs.mkdirSync(path.join(dir, "apps/server/src/talos"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "apps/server/src/talos/ThreadAlerts.ts"),
+      notifications.template("service.ts"),
+    );
   }
   const assets = path.join(__dirname, "files");
   for (const file of fs.readdirSync(assets, { recursive: true })) {

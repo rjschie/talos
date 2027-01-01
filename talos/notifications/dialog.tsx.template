@@ -1,0 +1,72 @@
+import { completionPatch } from "@t3tools/client-runtime/state/thread-alert-kinds";
+import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../hooks/useSettings";
+import { serverEnvironment } from "../state/server";
+import {
+  Dialog,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+  DialogTrigger,
+} from "./ui/dialog";
+import { Switch } from "./ui/switch";
+
+function ThreadDetailsEditor({
+  environmentId,
+  threadId,
+  children,
+  onContextMenu,
+}: {
+  environmentId: EnvironmentId;
+  threadId: ThreadId;
+  children: ReactNode;
+  onContextMenu: (event: ReactMouseEvent) => void;
+}) {
+  const gt = useGT();
+  const ids = useEnvironmentSettings(environmentId, (settings) => settings.completionThreadIds);
+  const update = useUpdateEnvironmentSettings(environmentId);
+  const writable = useAtomValue(serverEnvironment.updateSettings.permissionAtom(environmentId));
+  const [saving, setSaving] = useState(false);
+  const finish = () => setSaving(false);
+  return (
+    <Dialog>
+      <SharedTooltipTrigger
+        label={gt`Edit thread details`}
+        render={
+          <DialogTrigger
+            render={<ThreadDetailsControl part="row" />}
+            aria-label={gt`Edit thread details`}
+            onContextMenu={onContextMenu}
+          />
+        }
+      >
+        {children}
+      </SharedTooltipTrigger>
+      <DialogPopup className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{gt`Edit thread details`}</DialogTitle>
+        </DialogHeader>
+        <DialogPanel>
+          <label className="flex items-center justify-between gap-5">
+            <span className="flex flex-col gap-1">
+              <span className="text-sm font-medium">{gt`Notify when turns finish`}</span>
+              <span className="text-sm text-muted-foreground">{gt`Override "Only when a thread needs you" for this thread. Other notification settings still apply.`}</span>
+            </span>
+            <Switch
+              aria-label={gt`Notify when turns finish`}
+              checked={ids?.includes(threadId) ?? false}
+              disabled={!writable || saving}
+              onCheckedChange={(checked) => {
+                setSaving(true);
+                update(completionPatch(ids, threadId, checked), {
+                  onSaved: finish,
+                  onFailed: finish,
+                });
+              }}
+            />
+          </label>
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  );
+}

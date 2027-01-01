@@ -1,0 +1,26 @@
+it("allows a completion exception only in its environment and explicit alerts even in quiet mode", async () => {
+  await using app = setup();
+  state.onlyWhenNeeded = true;
+  state.exception = "one";
+  app.start();
+  const completed = shell({
+    latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:05:00.000Z" },
+  });
+  state.shells.set("one", completed);
+  state.shells.set("two", completed);
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]?.title).toBe("Thread completed");
+  receiveAlert(EnvironmentId.make("two"), {
+    kind: "agent-alert",
+    threadId: ThreadId.make("thread"),
+    message: "Tests passed",
+  });
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
+  expect(TestNotification.sent[1]?.title).toBe(thread.title);
+  expect(TestNotification.sent[1]?.options.body).toBe("Tests passed");
+  TestNotification.sent[1]?.dispatchEvent(new Event("click"));
+  expect(state.navigate).toHaveBeenCalledWith({
+    to: "/$environmentId/$threadId",
+    params: { environmentId: EnvironmentId.make("two"), threadId: "thread" },
+  });
+});
