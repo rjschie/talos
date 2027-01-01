@@ -80,14 +80,35 @@ try {
   });
   const current = commit(staged);
   const latest = releases.at(-1).tree;
+  // These fixes landed on v0.1.18 and touch lines that earlier upgrades replaced.
+  // Move just those edits back to their original point in the replay.
+  const fixesAt = releases.findIndex(({ tag }) => tag === "v0.1.18");
+  let seed = current;
+  let fixes;
+  if (fixesAt > 0) {
+    const base = releases[fixesAt].tree;
+    git("read-tree", base);
+    git(
+      "restore",
+      "--staged",
+      "--source=f5df3d8a71e5c04a8995ea57eb68b0c4b3e5c622",
+      "--",
+      "packages/client-runtime/src/connection/routes.ts",
+      "packages/shared/src/markdownLinks.ts",
+      "vite.config.ts",
+    );
+    fixes = commit(git("write-tree"));
+    seed = commit(merge(fixes, current, base, "unapply v0.1.18 fixes"));
+  }
   // Transplant the current fork onto the oldest release, keeping each release's own workflows.
-  let fork = commit(merge(archive(latest), archive(releases[0].tree), current, "seed"));
+  let fork = commit(merge(archive(latest), archive(releases[0].tree), seed, "seed"));
   for (const [i, { tag, sha }] of releases.entries()) {
     if (i) {
       const previous = releases[i - 1];
       git("merge-base", "--is-ancestor", previous.sha, sha);
       assert.notEqual(previous.sha, sha);
       fork = archive(merge(previous.tree, fork, releases[i].tree, tag));
+      if (i === fixesAt) fork = commit(merge(releases[i].tree, fork, fixes, "v0.1.18 fixes"));
       assert.equal(git("diff", "--name-only", current, fork, "--", ".github/workflows"), "");
       console.log(previous.tag + " -> " + tag + ": 0 conflicts");
     }
