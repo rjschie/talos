@@ -6,8 +6,17 @@
     "erasableSyntaxOnly": false,
     "verbatimModuleSyntax": false,
     "jsx": "react-jsx",
-    "lib": ["ES2023", "ES2024.Promise", "ESNext.Disposable", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2023",
+      "ES2024.Collection",
+      "ES2024.Promise",
+      "ESNext.Disposable",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "paths": {
+      // Dependencies in pnpm's global store cannot find the app's React declarations by walking up.
+      "react": ["./node_modules/@types/react"],
       "~/*": ["./src/*"],
       // Words' entry compiles its WebAssembly on import; these reach its parts without doing so.
       "@pierre/words/core": ["./node_modules/@pierre/words/dist/core"],
