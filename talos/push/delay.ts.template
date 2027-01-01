@@ -1,0 +1,36 @@
+    const event = JSON.stringify([threadId, state.phase, identity]);
+    if (pendingPush.has(event) || (thread.lastVisitedAt?.epochMilliseconds ?? 0) >= timestamp) return;
+    pendingPush.add(event);
+    yield* Effect.gen(function* () {
+      const completionOverride = state.phase === "completed" && Option.isSome(settings)
+        ? settings.value.getSettings.pipe(Effect.map((value) => value.completionThreadIds?.includes(threadId) === true))
+        : Effect.succeed(false);
+      do {
+        yield* Effect.sleep("10 seconds");
+        if ((yield* Clock.currentTimeMillis) >= timestamp + 300_000) return;
+        if (Option.isNone(background)) break;
+        const { leases } = yield* background.value.snapshot;
+        const desktops = leases.filter((lease) =>
+          lease.clientKind === "desktop-renderer" && lease.desktopAlerts !== "away");
+        if (desktops.some((lease) => lease.visible && lease.focused && lease.recentlyInteracted)) continue;
+        if (desktops.some((lease) => lease.desktopAlerts === "all")) continue;
+        if (!desktops.some((lease) => lease.desktopAlerts === "attention")) break;
+        if (state.phase === "completed" && !(yield* completionOverride)) break;
+      } while (true);
+      const current = yield* readAwarenessThread(threadId);
+      if (!current || current.archivedAt !== null || (current.lastVisitedAt?.epochMilliseconds ?? 0) >= timestamp) return;
+      const latest = resolveAgentAwarenessRelayPublishSnapshot({
+        environmentId,
+        thread: Option.some(current),
+        project: yield* projects.getById(current.projectId),
+        pendingSubagentRequest: yield* currentSubagentRequestFor(threadId),
+      });
+      if (latest.state?.phase !== state.phase ||
+          (terminal ? current.latestRunId : latest.waitRequestId) !== identity) return;
+      const forceCompletion = yield* completionOverride;
+      yield* push({ environmentId, threadId, title: current.title, phase: state.phase, identity, timestamp, sessions, forceCompletion });
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => pendingPush.delete(event))),
+      Effect.catchCause(() => Effect.logWarning("Talos push unavailable")),
+      Effect.forkIn(scope),
+    );

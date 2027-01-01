@@ -678,6 +678,7 @@ export const devLabel = devTitle || devBranch?.split("/").pop()?.replace(/[-_]+/
       yield* fs.writeFileString(paths.join(config.baseDir, "web-requested"), "").pipe(Effect.ignore);`,
     );
   if (devBuild && file === "apps/desktop/scripts/electron-launcher.mjs") {
+    text = require("./dev-mac.cjs")(text);
     const cached =
       "if (writeDevelopmentLauncherScript(launcherBinaryPath, runtimeElectronBinaryPath)) {";
     const plist = "CFBundleDisplayName: APP_DISPLAY_NAME,\n    CFBundleName: APP_DISPLAY_NAME,";
@@ -910,7 +911,9 @@ const APP_BUNDLE_ID =`,
   }
   text = require("./import-overlay.cjs")(file, text);
   // Earlier releases lack the quiet-mode switch.
-  return /^0\.1\.1[2-6]$/.test(version) ? text : notifications.transform(file, text);
+  if (/^0\.1\.1[2-6]$/.test(version)) return text;
+  const notified = notifications.transform(file, text);
+  return version === "0.1.17" ? notified : require("./push/overlay.cjs")(file, notified);
 }
 
 function isSource(file) {

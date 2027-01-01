@@ -1,0 +1,50 @@
+
+const desktopIdleMs = 120_000;
+const desktopWindows = new WeakMap<Window, { lastInput: number; listeners: Set<() => void>; dispose: () => void }>();
+
+export function desktopIsIdle(view: Window) {
+  const state = desktopWindows.get(view);
+  return state !== undefined && Date.now() - state.lastInput >= desktopIdleMs;
+}
+
+export function subscribeDesktopInput(view: Window, listener: () => void) {
+  if (!view.desktopBridge) return () => {};
+  const existing = desktopWindows.get(view);
+  const state = existing ?? { lastInput: Date.now(), listeners: new Set<() => void>(), dispose: () => {} };
+  state.listeners.add(listener);
+  if (!existing) {
+    desktopWindows.set(view, state);
+    let idle = false;
+    const notify = () => {
+      for (const update of state.listeners) update();
+    };
+    const expire = () => {
+      const remaining = desktopIdleMs - (Date.now() - state.lastInput);
+      if (remaining > 0) {
+        timer = view.setTimeout(expire, remaining);
+        return;
+      }
+      idle = true;
+      notify();
+    };
+    let timer = view.setTimeout(expire, desktopIdleMs);
+    const input = () => {
+      state.lastInput = Date.now();
+      if (!idle) return;
+      idle = false;
+      timer = view.setTimeout(expire, desktopIdleMs);
+      notify();
+    };
+    const events = ["pointermove", "pointerdown", "keydown", "wheel", "touchstart", "focus"];
+    for (const event of events) view.addEventListener(event, input, { capture: true, passive: true });
+    state.dispose = () => {
+      view.clearTimeout(timer);
+      for (const event of events) view.removeEventListener(event, input, true);
+      desktopWindows.delete(view);
+    };
+  }
+  return () => {
+    state.listeners.delete(listener);
+    if (!state.listeners.size) state.dispose();
+  };
+}
