@@ -238,6 +238,16 @@ function refresh(ids: EnvironmentId[], change: Change = {}) {
 }
 
 export function TalosPushRegistration() {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clear delivered alerts on launch and foreground
+  useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    const clear = (next: typeof AppState.currentState) => {
+      if (next === "active") void Notifications.dismissAllNotificationsAsync().catch(() => {});
+    };
+    const listener = AppState.addEventListener("change", clear);
+    clear(AppState.currentState);
+    return () => listener.remove();
+  }, []);
   const { savedConnectionsById, isLoadingSavedConnection } = useSavedRemoteConnections();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconcile APNs on pairing, token rotation and foreground
   useEffect(() => {

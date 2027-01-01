@@ -2,7 +2,15 @@
     if (pendingPush.has(event) || (thread.lastVisitedAt?.epochMilliseconds ?? 0) >= timestamp) return;
     pendingPush.add(event);
     yield* Effect.gen(function* () {
-      yield* Effect.sleep("10 seconds");
+      do {
+        yield* Effect.sleep("10 seconds");
+        if ((yield* Clock.currentTimeMillis) >= timestamp + 300_000) return;
+        if (Option.isNone(background)) break;
+        const { leases, hostPower } = yield* background.value.snapshot;
+        if (!hostPower.stale && (hostPower.suspended || hostPower.locked === "true")) break;
+        if (!leases.some((lease) => lease.clientKind === "desktop-renderer" &&
+          lease.visible && lease.focused && lease.recentlyInteracted)) break;
+      } while (true);
       const current = yield* readAwarenessThread(threadId);
       if (!current || current.archivedAt !== null || (current.lastVisitedAt?.epochMilliseconds ?? 0) >= timestamp) return;
       const latest = resolveAgentAwarenessRelayPublishSnapshot({

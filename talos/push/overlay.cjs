@@ -9,6 +9,52 @@ module.exports = function push(file, source) {
     source = source.replace(before, () => after);
   }
   switch (file) {
+    case "apps/mobile/src/features/agent-awareness/foregroundNotificationBehavior.ts":
+      edit(
+        "  const target =",
+        '  if (process.env.EXPO_OS === "ios") return SUPPRESS;\n  const target =',
+      );
+      break;
+    case "apps/web/src/lib/documentActivity.ts":
+      return source + template("desktop.ts");
+    case "apps/web/src/lib/backgroundActivityReporter.ts":
+      source =
+        'import { desktopIsIdle, subscribeDesktopInput } from "./documentActivity";\n' + source;
+      edit(
+        "recentlyInteracted: wasRecentlyInteracted(",
+        "recentlyInteracted: window.desktopBridge ? !desktopIsIdle(window) : wasRecentlyInteracted(",
+      );
+      edit(
+        "    let lastInteractionAtMs =",
+        "    let stopDesktopInput: (() => void) | undefined;\n    let lastInteractionAtMs =",
+      );
+      edit(
+        '        window.addEventListener("pointermove", recordInteraction);',
+        `        if (window.desktopBridge) {
+          stopDesktopInput = subscribeDesktopInput(window, requestReport);
+          return;
+        }
+        window.addEventListener("pointermove", recordInteraction);`,
+      );
+      edit(
+        "          retainedScopeListeners.delete(requestReport);",
+        "          stopDesktopInput?.();\n          retainedScopeListeners.delete(requestReport);",
+      );
+      break;
+    case "apps/web/src/components/chat/ThreadVisitWatermark.tsx":
+      edit(
+        "import { getDocumentActivity,",
+        "import { desktopIsIdle, subscribeDesktopInput, getDocumentActivity,",
+      );
+      edit(
+        "return activity.visible && activity.focused;",
+        "return activity.visible && activity.focused && !desktopIsIdle(view);",
+      );
+      edit(
+        "      get.addFinalizer(subscribeDocumentActivity",
+        "      get.addFinalizer(subscribeDesktopInput(view, () => get.setSelf(isViewed())));\n      get.addFinalizer(subscribeDocumentActivity",
+      );
+      break;
     case "apps/server/src/talos/push.ts":
       return template("server.ts");
     case "apps/mobile/src/features/settings/TalosNotifications.tsx":
@@ -49,11 +95,14 @@ module.exports = function push(file, source) {
       );
       break;
     case "apps/server/src/relay/AgentAwarenessRelay.ts":
-      source = 'import { ServerSettingsService } from "../serverSettings.ts";\n' + source;
+      source =
+        'import { BackgroundPolicy } from "../background/BackgroundPolicy.ts";\nimport { ServerSettingsService } from "../serverSettings.ts";\n' +
+        source;
       edit(
         "  const push = makePush(secrets);",
         `  const push = makePush(secrets);
   const settings = yield* Effect.serviceOption(ServerSettingsService);
+  const background = yield* Effect.serviceOption(BackgroundPolicy);
   const pendingPush = new Set<string>();`,
       );
       edit(
