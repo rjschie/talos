@@ -677,6 +677,7 @@ export const devLabel = devTitle || devBranch?.split("/").pop()?.replace(/[-_]+/
       yield* fs.writeFileString(paths.join(config.baseDir, "web-requested"), "").pipe(Effect.ignore);`,
     );
   if (devBuild && file === "apps/desktop/scripts/electron-launcher.mjs") {
+    text = require("./dev-mac.cjs")(text);
     const cached =
       "if (writeDevelopmentLauncherScript(launcherBinaryPath, runtimeElectronBinaryPath)) {";
     const plist = "CFBundleDisplayName: APP_DISPLAY_NAME,\n    CFBundleName: APP_DISPLAY_NAME,";
