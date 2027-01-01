@@ -1,0 +1,336 @@
+import { getRandomBytes } from "expo-crypto";
+import { Button } from "../../components/ui/Button";
+
+import { executeConnectedEnvironmentHttpRequest } from "@t3tools/client-runtime/state/environmentHttpAuth";
+import { createEnvironmentCommand } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Effect from "effect/Effect";
+import * as Notifications from "expo-notifications";
+import * as SecureStore from "expo-secure-store";
+import { useGT } from "gt-react-native";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { AppState, Platform, TextInput, View } from "react-native";
+import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
+import { AppText } from "../../components/ui/AppText";
+import { connectionAtomRuntime } from "../../connection/runtime";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
+import { SettingsScreen } from "./components/SettingsScreen";
+import { SettingsSection } from "./components/SettingsSection";
+import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
+
+const register = createEnvironmentCommand(connectionAtomRuntime, {
+  label: "talosPush",
+  execute: (payload: { device: string | null; onlyWhenNeeded: boolean }) =>
+    executeConnectedEnvironmentHttpRequest({
+      group: "connect",
+      method: "POST",
+      url: (urls) => urls.talosPush(),
+      timeoutMs: 8000,
+      requestInit: { redirect: "error" },
+      request: ({ client, headers }) => client.talosPush({ headers, payload }),
+    }),
+});
+const supportsInvites = Platform.OS === "ios" && !Platform.isPad;
+const ownerKey = "talos.invite.owner";
+const activeKey = "talos.invite.active";
+const autoKey = "talos.invite.auto";
+const quietKey = "talos.invite.quiet";
+const preference = (id: EnvironmentId) => "talos.push." + id;
+type Status =
+  | "invite"
+  | "configuration"
+  | "offline"
+  | "permission"
+  | "revoked"
+  | "invalid"
+  | "upgrade";
+type State = {
+  active: boolean;
+  auto: boolean;
+  quiet: boolean;
+  busy: boolean;
+  error?: Status | undefined;
+  rows: Record<string, { enabled: boolean; error?: Status | undefined }>;
+};
+let state: State = { active: false, auto: true, quiet: true, busy: false, rows: {} };
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+function publish(change: Partial<State>) {
+  state = { ...state, ...change };
+  for (const listener of listeners) listener();
+}
+
+async function syncInvite(
+  owner: string,
+  device: string | null,
+  machines: EnvironmentId[],
+  code?: string,
+) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch("https://push.talos-ai.app/v2/sync", {
+      method: "POST",
+      redirect: "error",
+      signal: controller.signal,
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + owner },
+      body: JSON.stringify({ device, machines, code }),
+    });
+    if (response.status === 403) return null;
+    if (!response.ok) throw new Error("Push unavailable");
+    const { grants } = (await response.json()) as { grants: Record<string, string> };
+    if (device && machines.some((id) => !/^[0-9a-f]{64}$/.test(grants[id] ?? "")))
+      throw new Error("Missing push permission");
+    return grants;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+type Change = {
+  code?: string;
+  machine?: EnvironmentId;
+  enabled?: boolean;
+  token?: string;
+  quiet?: boolean;
+  auto?: boolean;
+};
+let queue = Promise.resolve();
+function refresh(ids: EnvironmentId[], change: Change = {}) {
+  queue = queue
+    .then(async () => {
+      publish({ busy: true, error: undefined });
+      if (change.auto !== undefined)
+        await SecureStore.setItemAsync(autoKey, change.auto ? "on" : "off");
+      if (change.quiet !== undefined)
+        await SecureStore.setItemAsync(quietKey, change.quiet ? "on" : "off");
+      const quiet = SecureStore.getItem(quietKey) !== "off";
+      const auto = SecureStore.getItem(autoKey) !== "off";
+      const enrollment = SecureStore.getItem(activeKey);
+      let active = enrollment === "on" && supportsInvites;
+      publish({ auto, quiet, active });
+      const code = change.code?.trim().replace(/^https:\/\/talos-ai\.app\/invite\/push\/#/, "");
+      if (code !== undefined && !/^[a-f0-9]{32}$/.test(code)) return publish({ error: "invalid" });
+      if (enrollment === "revoked" && !code && !change.machine)
+        return publish({ error: "revoked", rows: {} });
+      const choices = new Map(ids.map((id) => [id, SecureStore.getItem(preference(id))]));
+      const previous = new Map(choices);
+      if (change.machine) choices.set(change.machine, change.enabled ? "on" : "off");
+      const machines = ids.filter((id) => {
+        if (enrollment === "revoked" && !code && id !== change.machine) return false;
+        const choice = choices.get(id);
+        return choice == null ? (active || !!code) && auto : choice === "on";
+      });
+      const request = !!code || change.enabled === true;
+      const granted = (
+        await (request
+          ? Notifications.requestPermissionsAsync()
+          : Notifications.getPermissionsAsync())
+      ).granted;
+      if (request && !granted) return publish({ error: "permission" });
+      const device =
+        granted && (machines.length || code)
+          ? (change.token ?? (await Notifications.getDevicePushTokenAsync()).data)
+          : null;
+      if (device !== null && (typeof device !== "string" || !/^([a-f0-9]{2}){1,256}$/.test(device)))
+        throw new Error("Bad device token");
+      let grants: Record<string, string> = {};
+      if (active || code) {
+        let owner = SecureStore.getItem(ownerKey);
+        if (!owner) {
+          owner = Array.from(getRandomBytes(32), (x) => x.toString(16).padStart(2, "0")).join("");
+          await SecureStore.setItemAsync(ownerKey, owner, {
+            keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+          });
+        }
+        const result = await syncInvite(owner, device, machines, code);
+        if (!result) {
+          if (code) return publish({ error: "invalid" });
+          await SecureStore.setItemAsync(activeKey, "revoked");
+          await SecureStore.deleteItemAsync(ownerKey);
+          return publish({ active: false, error: "revoked", rows: {} });
+        }
+        grants = result;
+        active = true;
+        if (code) await SecureStore.setItemAsync(activeKey, "on");
+        publish({ active });
+      }
+      const rows: State["rows"] = {};
+      await Promise.all(
+        ids.map(async (id) => {
+          const desired = machines.includes(id);
+          const prior = previous.get(id);
+          if (enrollment === "revoked" && !code && change.machine !== id) return;
+          if (active && (prior === null || change.machine === id))
+            await SecureStore.setItemAsync(
+              preference(id),
+              desired ? "on" : change.machine === id ? "pending-off" : "off",
+            );
+          if (!desired && change.machine !== id && prior !== "pending-off") {
+            rows[id] = { enabled: false };
+            return;
+          }
+          const grant = Object.hasOwn(grants, id) ? grants[id] : undefined;
+          try {
+            const result = await Effect.runPromise(
+              register.run(appAtomRegistry, {
+                environmentId: id,
+                input: {
+                  device: grant ? "grant:" + grant : desired ? device : null,
+                  onlyWhenNeeded: quiet,
+                },
+              }),
+            );
+            if (desired && device && !result.enabled) {
+              rows[id] = {
+                enabled: false,
+                error: result.reason ?? (active ? "upgrade" : "invite"),
+              };
+              return;
+            }
+            if (active && !desired) await SecureStore.setItemAsync(preference(id), "off");
+            if (!active && change.machine === id) {
+              await SecureStore.setItemAsync(preference(id), desired ? "on" : "off");
+              if (enrollment === "revoked") {
+                for (const other of ids)
+                  if (other !== id) await SecureStore.setItemAsync(preference(other), "off");
+                await SecureStore.deleteItemAsync(activeKey);
+              }
+            }
+            rows[id] = {
+              enabled: desired && !!device,
+              error: desired && !granted ? "permission" : undefined,
+            };
+          } catch {
+            rows[id] = { enabled: active ? desired : prior === "on", error: "offline" };
+          }
+        }),
+      );
+      publish({ rows });
+    })
+    .catch(() => publish({ error: "offline" }))
+    .finally(() => publish({ busy: false }));
+  return queue;
+}
+
+export function TalosPushRegistration() {
+  const { savedConnectionsById, isLoadingSavedConnection } = useSavedRemoteConnections();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconcile APNs on pairing, token rotation and foreground
+  useEffect(() => {
+    if (isLoadingSavedConnection) return;
+    const ids = Object.values(savedConnectionsById).map((c) => c.environmentId);
+    const listener = Notifications.addPushTokenListener((token) => {
+      if (typeof token.data === "string") void refresh(ids, { token: token.data });
+    });
+    const foreground = AppState.addEventListener("change", (next) => {
+      if (next === "active") void refresh(ids);
+    });
+    void refresh(ids);
+    return () => {
+      listener.remove();
+      foreground.remove();
+    };
+  }, [savedConnectionsById, isLoadingSavedConnection]);
+  return null;
+}
+
+export function TalosNotifications() {
+  const gt = useGT();
+  const { savedConnectionsById, isLoadingSavedConnection } = useSavedRemoteConnections();
+  const connections = Object.values(savedConnectionsById);
+  const ids = connections.map((c) => c.environmentId);
+  const current = useSyncExternalStore(subscribe, () => state);
+  const [code, setCode] = useState("");
+  const disabled = current.busy || isLoadingSavedConnection;
+  const errors = {
+    invite: gt`Push invite required`,
+    configuration: gt`Push is not configured correctly on this machine.`,
+    offline: gt`The request failed. Try again.`,
+    permission: gt`Enable notifications in system Settings to show ongoing agent activity.`,
+    revoked: gt`Push access was revoked.`,
+    invalid: gt`This invite is invalid, expired or already used.`,
+    upgrade: gt`Update Talos on this machine to use push invites.`,
+  };
+  return (
+    <SettingsScreen title={gt`Notifications`}>
+      <ScreenScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerClassName="gap-4 px-5 pt-4"
+      >
+        {supportsInvites && !current.active && (
+          <SettingsSection title={gt`Push invite`}>
+            <View className="gap-3 p-3">
+              <TextInput
+                accessibilityLabel={gt`Invite code or link`}
+                placeholder={gt`Invite code or link`}
+                autoCorrect={false}
+                autoCapitalize="none"
+                className="rounded-lg border border-border-subtle px-3 py-2 text-foreground"
+                value={code}
+                onChangeText={setCode}
+              />
+              <Button
+                label={gt`Redeem invite`}
+                size="compact"
+                disabled={disabled || !code.trim()}
+                onPress={() =>
+                  void refresh(ids, { code }).then(() => {
+                    if (state.active) setCode("");
+                  })
+                }
+              />
+            </View>
+          </SettingsSection>
+        )}
+        {current.error && (
+          <AppText className="text-foreground-muted">{errors[current.error]}</AppText>
+        )}
+        <SettingsSection title={gt`Agent activity`}>
+          {supportsInvites && (
+            <SettingsSwitchRow
+              icon="bell.badge"
+              label={gt`Auto-enroll new machines`}
+              disabled={disabled}
+              value={current.auto}
+              onValueChange={(auto) => void refresh(ids, { auto })}
+            />
+          )}
+          <SettingsSwitchRow
+            icon="person.badge.clock"
+            label={gt`Only when a thread needs you`}
+            subtitle={gt`Approvals, questions and failures. Finished turns stay quiet.`}
+            disabled={disabled}
+            value={current.quiet}
+            onValueChange={(quiet) => void refresh(ids, { quiet })}
+          />
+        </SettingsSection>
+        {connections.length ? (
+          <SettingsSection title={gt`Environments`}>
+            {connections.map(({ environmentId: id, environmentLabel }) => {
+              const row = current.rows[id];
+              return (
+                <SettingsSwitchRow
+                  key={id}
+                  icon="bell.badge"
+                  label={environmentLabel}
+                  disabled={disabled}
+                  value={row?.enabled ?? false}
+                  subtitle={row?.error ? errors[row.error] : ""}
+                  onValueChange={(enabled) => void refresh(ids, { machine: id, enabled })}
+                />
+              );
+            })}
+          </SettingsSection>
+        ) : (
+          <AppText>{gt`No environments connected yet.`}</AppText>
+        )}
+      </ScreenScrollView>
+    </SettingsScreen>
+  );
+}

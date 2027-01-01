@@ -2,6 +2,12 @@
   "name": "talos-push",
   "main": "worker.mjs",
   "compatibility_date": "2026-01-01",
+  "routes": [{ "pattern": "push.talos-ai.app", "custom_domain": true }],
+  "durable_objects": { "bindings": [{ "name": "INVITES", "class_name": "PushInvites" }] },
+  "migrations": [{ "tag": "invites-v1", "new_sqlite_classes": ["PushInvites"] }],
+  "ratelimits": [
+    { "name": "LIMIT", "namespace_id": "8101", "simple": { "limit": 120, "period": 60 } },
+  ],
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": false },

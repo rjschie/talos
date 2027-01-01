@@ -42,6 +42,24 @@ In App Store Connect, open Talos under TestFlight. Wait for processing to finish
 
 In `talos/push`, run `node check.mjs`. Set the Worker secrets `APNS_TEAM_ID`, `APNS_KEY_ID` and `APNS_PRIVATE_KEY` with `wrangler secret put`. Use the production Apple push key in PEM format for `com.rjschie.talos`.
 
+### Invited iPhones
+
+Keep the current Worker and its `HOST_KEYS` secret. Deploy the site Worker in `talos/site` for the invite page. Set a separate 32-byte random hex secret named `TALOS_PUSH_ADMIN` on the push Worker and in the maintainer's CLI environment. Deploy the push Worker with its SQLite Durable Object migration and `push.talos-ai.app` route. Update the hosts before publishing the iPhone OTA.
+
+Run these commands from the repository root.
+
+```sh
+node talos/push/invite.mjs create
+node talos/push/invite.mjs list
+node talos/push/invite.mjs revoke <id>
+```
+
+Share the printed link privately. Record its ID for revocation. The recipient pastes the link or code in Settings → Notifications on one iPhone. An unused code expires in seven days. Revoking its ID removes the phone and all its machine permissions. Issue a new invite for a replacement phone.
+
+The Worker stores the APNs token, hashed credentials, enabled environment IDs and usage counters. Hosts get a send credential scoped to that phone and environment. The Worker sends generic alerts with routing IDs. Invitations allow up to 32 machines per phone, 10 alerts per machine per minute, 30 per phone per minute and 5,000 total per UTC day. These limits apply to invited delivery only.
+
+### Manually configured hosts
+
 Give each host a separate 32-byte random hex key. Set `HOST_KEYS` to the JSON array of approved keys and run `wrangler deploy`. Removing a key revokes that host. On each host, store the Worker HTTPS URL and its key on separate lines in the owner-only file below. Keep keys out of builds and backups.
 
 To check a provisioned Mac without sending an alert, run this in Bash. Confirm the URL in the first line belongs to your Worker before sending the key. The Worker rejects an unknown key with 401. A valid key reaches payload validation and returns 400 for an empty object.

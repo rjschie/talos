@@ -908,7 +908,9 @@ const APP_BUNDLE_ID =`,
   }
   text = require("./import-overlay.cjs")(file, text);
   // Earlier releases lack the quiet-mode switch.
-  return /^0\.1\.1[2-6]$/.test(version) ? text : notifications.transform(file, text);
+  if (/^0\.1\.1[2-6]$/.test(version)) return text;
+  const notified = notifications.transform(file, text);
+  return version === "0.1.17" ? notified : require("./push/overlay.cjs")(file, notified);
 }
 
 function isSource(file) {

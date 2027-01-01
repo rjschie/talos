@@ -1,0 +1,150 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const template = (file) => fs.readFileSync(path.join(__dirname, file + ".template"), "utf8");
+
+module.exports = function push(file, source) {
+  function edit(before, after) {
+    assert.ok(source.includes(before), file + ": missing " + before);
+    source = source.replace(before, () => after);
+  }
+  switch (file) {
+    case "apps/server/src/talos/push.ts":
+      return template("server.ts");
+    case "apps/mobile/src/features/settings/TalosNotifications.tsx":
+      return template("mobile.tsx");
+    case "packages/contracts/src/environmentHttp.ts":
+      edit(
+        'HttpApiEndpoint.post("talosPush", "/api/talos/push", {\n      headers: OptionalBearerHeaders,\n      payload: Schema.Struct({',
+        `HttpApiEndpoint.post("talosPush", "/api/talos/push", {
+      headers: OptionalBearerHeaders,
+      payload: Schema.Struct({
+        onlyWhenNeeded: Schema.optionalKey(Schema.Boolean),`,
+      );
+      // A null device tells older hosts to unregister. They must reject grants instead.
+      edit(
+        "device: Schema.NullOr(Schema.String.check(Schema.isPattern(/^([0-9a-f]{2}){1,256}$/))),",
+        "device: Schema.NullOr(Schema.String.check(Schema.isPattern(/^(?:([0-9a-f]{2}){1,256}|grant:[0-9a-f]{64})$/))),",
+      );
+      edit(
+        "success: Schema.Struct({ enabled: Schema.Boolean }),\n      error: EnvironmentHttpCloudErrors,",
+        'success: Schema.Struct({ enabled: Schema.Boolean, reason: Schema.optionalKey(Schema.Literals(["invite", "configuration"])) }),\n      error: EnvironmentHttpCloudErrors,',
+      );
+      break;
+    case "apps/server/src/cloud/http.ts":
+      edit(
+        "registerDevice(secrets, session.sessionId, payload.device)",
+        "registerDevice(secrets, session.sessionId, payload.device, payload.onlyWhenNeeded)",
+      );
+      break;
+    case "apps/server/src/orchestration-v2/ProjectionStore.ts":
+      edit(
+        'export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &',
+        'export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] & Partial<Pick<OrchestrationV2ThreadShell, "lastVisitedAt">> &',
+      );
+      edit(
+        "Effect.map((state): AgentAwarenessThread => ({",
+        "Effect.map((state): AgentAwarenessThread => ({\n              lastVisitedAt: state.thread.lastVisitedAt,",
+      );
+      break;
+    case "apps/server/src/relay/AgentAwarenessRelay.ts":
+      source = 'import { ServerSettingsService } from "../serverSettings.ts";\n' + source;
+      edit(
+        "  const push = makePush(secrets);",
+        `  const push = makePush(secrets);
+  const settings = yield* Effect.serviceOption(ServerSettingsService);
+  const pendingPush = new Set<string>();`,
+      );
+      edit(
+        'if (Option.isNone(auth) || Option.isNone(yield* secrets.get("talos-push"))) return;',
+        `if (Option.isNone(auth) || (Option.isNone(yield* secrets.get("talos-push")) && Option.isNone(yield* secrets.get("talos-invited")))) return;
+    const sessions = auth.value.listSessions();`,
+      );
+      edit(
+        "    yield* push({\n      environmentId,\n      threadId,\n      phase: state.phase,\n      identity,\n      timestamp,\n      sessions: auth.value.listSessions(),\n    });",
+        template("delay.ts"),
+      );
+      break;
+    case "packages/client-runtime/src/state/threadVisits.ts":
+      edit(
+        "interface VisitedShell {",
+        `interface VisitedShell {
+  readonly hasPendingApprovals?: boolean;
+  readonly hasPendingUserInput?: boolean;
+  readonly pendingSubagentRequest?: unknown;`,
+      );
+      edit(
+        "      hasUnseenCompletion ||",
+        `      hasUnseenCompletion ||
+      shell.hasPendingApprovals ||
+      shell.hasPendingUserInput ||
+      shell.pendingSubagentRequest != null ||`,
+      );
+      break;
+    case "apps/mobile/src/features/threads/ThreadDetailScreen.tsx":
+      edit(
+        "  useAtomMount(threadStreamHaptics(threadRef));",
+        "  useAtomMount(threadVisitTracker(threadRef));\n  useAtomMount(threadStreamHaptics(threadRef));",
+      );
+      edit(
+        `  // Showing the thread counts as viewing it, before its live shell arrives too.
+  useAtomMount(
+    threadVisitTracker(
+      showContent && !props.draftMode
+        ? { environmentId: props.environmentId, threadId: props.selectedThread.id }
+        : null,
+    ),
+  );
+`,
+        "",
+      );
+      edit(
+        "<ThreadViewEffects threadRef={props.selectedThreadDetailRef} />",
+        "<ThreadViewEffects threadRef={showContent && !props.draftMode ? props.selectedThreadDetailRef : null} />",
+      );
+      break;
+    case "apps/mobile-nitro/src/features/thread/ThreadScreen.tsx":
+      source =
+        `import { appThreadOpens } from "@t3tools/client-runtime/state/thread-search";
+import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
+` + source;
+      edit("import { useIsFocused }", "import { useAppForeground, useIsFocused }");
+      edit(
+        "import { environmentPresentations }",
+        "import { environmentCatalog, environmentPresentations }",
+      );
+      edit("  visitThread,\n", "");
+      edit(
+        "export function ThreadScreen(",
+        `const trackVisit = createThreadVisitTracker({
+  threadOpens: appThreadOpens,
+  threadShellAtom: environmentThreadShells.threadShellAtom,
+  sessionGenerationAtom: environmentCatalog.sessionGenerationAtom,
+  visit: threadEnvironment.visit,
+});
+
+export function ThreadScreen(`,
+      );
+      edit(
+        `  useEffect(() => {
+    void visitThread(threadRef);
+  }, [threadRef]);
+
+  const focused = useIsFocused();`,
+        `  const focused = useIsFocused();
+  const foreground = useAppForeground();
+  useAtomMount(trackVisit(focused && foreground && inspectorPreview === undefined ? threadRef : null));`,
+      );
+      break;
+  }
+  const locale = file.match(/^apps\/mobile\/src\/i18n\/translations\/([^/]+)\.json$/)?.[1];
+  if (locale) {
+    const catalog = JSON.parse(source);
+    for (const [key, values] of Object.entries(require("./messages.json"))) {
+      assert.ok(values[locale], "Missing push translation for " + locale);
+      catalog[key] = values[locale];
+    }
+    return JSON.stringify(catalog, null, 2) + "\n";
+  }
+  return source;
+};
