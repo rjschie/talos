@@ -1,0 +1,41 @@
+
+type DesktopAlerts = "all" | "attention" | "away" | undefined;
+export let desktopAlerts: DesktopAlerts;
+const coverageListeners = new Set<() => void>();
+
+export function subscribeDesktopAlerts(listener: () => void) {
+  coverageListeners.add(listener);
+  return () => coverageListeners.delete(listener);
+}
+
+export function monitorDesktopAlerts(mode: () => DesktopAlerts) {
+  const check = window.desktopBridge?.isSystemActive;
+  if (!check) return { refresh: () => {}, stop: () => {} };
+  let stopped = false;
+  let generation = 0;
+  const publish = (next: DesktopAlerts) => {
+    if (next === desktopAlerts) return;
+    desktopAlerts = next;
+    for (const update of coverageListeners) update();
+  };
+  const refresh = () => {
+    const current = ++generation;
+    void check().then(
+      (active) => {
+        if (!stopped && current === generation) publish(active === null ? undefined : active ? mode() : "away");
+      },
+      () => {
+        if (!stopped && current === generation) publish(undefined);
+      },
+    );
+  };
+  const timer = window.setInterval(refresh, 5_000);
+  return {
+    refresh,
+    stop() {
+      stopped = true;
+      window.clearInterval(timer);
+      publish(undefined);
+    },
+  };
+}

@@ -2,14 +2,20 @@
     if (pendingPush.has(event) || (thread.lastVisitedAt?.epochMilliseconds ?? 0) >= timestamp) return;
     pendingPush.add(event);
     yield* Effect.gen(function* () {
+      const completionOverride = state.phase === "completed" && Option.isSome(settings)
+        ? settings.value.getSettings.pipe(Effect.map((value) => value.completionThreadIds?.includes(threadId) === true))
+        : Effect.succeed(false);
       do {
         yield* Effect.sleep("10 seconds");
         if ((yield* Clock.currentTimeMillis) >= timestamp + 300_000) return;
         if (Option.isNone(background)) break;
-        const { leases, hostPower } = yield* background.value.snapshot;
-        if (!hostPower.stale && (hostPower.suspended || hostPower.locked === "true")) break;
-        if (!leases.some((lease) => lease.clientKind === "desktop-renderer" &&
-          lease.visible && lease.focused && lease.recentlyInteracted)) break;
+        const { leases } = yield* background.value.snapshot;
+        const desktops = leases.filter((lease) =>
+          lease.clientKind === "desktop-renderer" && lease.desktopAlerts !== "away");
+        if (desktops.some((lease) => lease.visible && lease.focused && lease.recentlyInteracted)) continue;
+        if (desktops.some((lease) => lease.desktopAlerts === "all")) continue;
+        if (!desktops.some((lease) => lease.desktopAlerts === "attention")) break;
+        if (state.phase === "completed" && !(yield* completionOverride)) break;
       } while (true);
       const current = yield* readAwarenessThread(threadId);
       if (!current || current.archivedAt !== null || (current.lastVisitedAt?.epochMilliseconds ?? 0) >= timestamp) return;
@@ -21,8 +27,7 @@
       });
       if (latest.state?.phase !== state.phase ||
           (terminal ? current.latestRunId : latest.waitRequestId) !== identity) return;
-      const forceCompletion = state.phase === "completed" && Option.isSome(settings) &&
-        (yield* settings.value.getSettings).completionThreadIds?.includes(threadId) === true;
+      const forceCompletion = yield* completionOverride;
       yield* push({ environmentId, threadId, title: current.title, phase: state.phase, identity, timestamp, sessions, forceCompletion });
     }).pipe(
       Effect.ensuring(Effect.sync(() => pendingPush.delete(event))),

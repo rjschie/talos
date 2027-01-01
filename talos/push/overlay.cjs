@@ -15,11 +15,93 @@ module.exports = function push(file, source) {
         '  if (process.env.EXPO_OS === "ios") return SUPPRESS;\n  const target =',
       );
       break;
+    case "packages/contracts/src/ipc.ts":
+      edit(
+        "  revealWindow: () => Promise<void>;",
+        "  isSystemActive?: () => Promise<boolean | null>;\n  revealWindow: () => Promise<void>;",
+      );
+      break;
+    case "apps/desktop/src/ipc/channels.ts":
+      edit(
+        "export const REVEAL_WINDOW_CHANNEL",
+        'export const SYSTEM_ACTIVE_CHANNEL = "desktop:system-active";\nexport const REVEAL_WINDOW_CHANNEL',
+      );
+      break;
+    case "apps/desktop/src/ipc/methods/window.ts":
+      edit(
+        "export const revealWindow =",
+        `export const isSystemActive = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SYSTEM_ACTIVE_CHANNEL,
+  payload: Schema.Undefined,
+  result: Schema.NullOr(Schema.Boolean),
+  handler: () => Effect.sync(() => {
+    const state = Electron.powerMonitor.getSystemIdleState(120);
+    return state === "unknown" ? null : state === "active";
+  }),
+});
+
+export const revealWindow =`,
+      );
+      break;
+    case "apps/desktop/src/ipc/DesktopIpcHandlers.ts":
+      edit("  revealWindow,", "  isSystemActive,\n  revealWindow,");
+      edit(
+        "  yield* ipc.handle(revealWindow);",
+        "  yield* ipc.handle(isSystemActive);\n  yield* ipc.handle(revealWindow);",
+      );
+      break;
+    case "apps/desktop/src/preload.ts":
+      edit(
+        "  revealWindow: () =>",
+        "  isSystemActive: () => ipcRenderer.invoke(IpcChannels.SYSTEM_ACTIVE_CHANNEL),\n  revealWindow: () =>",
+      );
+      break;
+    case "packages/contracts/src/background.ts":
+      for (const key of ["ClientActivityReportInput", "ClientActivityLease"]) {
+        const start = "export const " + key + " = Schema.Struct({";
+        edit(
+          start,
+          start +
+            '\n  desktopAlerts: Schema.optionalKey(Schema.Literals(["all", "attention", "away"])),',
+        );
+      }
+      break;
+    case "apps/server/src/background/BackgroundPolicy.ts":
+      edit(
+        "      recentlyInteracted: input.recentlyInteracted,",
+        `      recentlyInteracted: input.recentlyInteracted,
+      ...(input.desktopAlerts !== undefined ? { desktopAlerts: input.desktopAlerts } : {}),`,
+      );
+      break;
+    case "apps/web/src/components/ThreadNotificationCoordinator.tsx":
+      source = 'import { monitorDesktopAlerts } from "../lib/documentActivity";\n' + source;
+      edit(
+        "  const onSettings = () => {",
+        `  const coverage = monitorDesktopAlerts(() => {
+    const { notificationMode, notificationsOnlyWhenNeeded } = getClientSettings();
+    if (!hasDesktopNotifications(notificationMode) ||
+        typeof Notification === "undefined" || Notification.permission !== "granted") return undefined;
+    return resolveThreadAlertKinds(notificationsOnlyWhenNeeded).notifyOnCompletion ? "all" : "attention";
+  });
+  const onSettings = () => {
+    coverage.refresh();`,
+      );
+      edit("    unsubscribeSettings();", "    coverage.stop();\n    unsubscribeSettings();");
+      break;
     case "apps/web/src/lib/documentActivity.ts":
-      return source + template("desktop.ts");
+      return source + template("desktop.ts") + template("coverage.ts");
     case "apps/web/src/lib/backgroundActivityReporter.ts":
       source =
-        'import { desktopIsIdle, subscribeDesktopInput } from "./documentActivity";\n' + source;
+        'import { desktopAlerts, subscribeDesktopAlerts, desktopIsIdle, subscribeDesktopInput } from "./documentActivity";\n' +
+        source;
+      edit(
+        "    clientKind: resolveClientKind(),",
+        "    clientKind: resolveClientKind(),\n    ...(desktopAlerts !== undefined ? { desktopAlerts } : {}),",
+      );
+      edit(
+        "    report.recentlyInteracted,",
+        "    report.recentlyInteracted,\n    report.desktopAlerts,",
+      );
       edit(
         "recentlyInteracted: wasRecentlyInteracted(",
         "recentlyInteracted: window.desktopBridge ? !desktopIsIdle(window) : wasRecentlyInteracted(",
@@ -31,7 +113,9 @@ module.exports = function push(file, source) {
       edit(
         '        window.addEventListener("pointermove", recordInteraction);',
         `        if (window.desktopBridge) {
-          stopDesktopInput = subscribeDesktopInput(window, requestReport);
+          const stopInput = subscribeDesktopInput(window, requestReport);
+          const stopAlerts = subscribeDesktopAlerts(requestReport);
+          stopDesktopInput = () => { stopInput(); stopAlerts(); };
           return;
         }
         window.addEventListener("pointermove", recordInteraction);`,
@@ -44,15 +128,15 @@ module.exports = function push(file, source) {
     case "apps/web/src/components/chat/ThreadVisitWatermark.tsx":
       edit(
         "import { getDocumentActivity,",
-        "import { desktopIsIdle, subscribeDesktopInput, getDocumentActivity,",
+        "import { desktopAlerts, subscribeDesktopAlerts, desktopIsIdle, subscribeDesktopInput, getDocumentActivity,",
       );
       edit(
         "return activity.visible && activity.focused;",
-        "return activity.visible && activity.focused && !desktopIsIdle(view);",
+        'return activity.visible && activity.focused && desktopAlerts !== "away" && !desktopIsIdle(view);',
       );
       edit(
         "      get.addFinalizer(subscribeDocumentActivity",
-        "      get.addFinalizer(subscribeDesktopInput(view, () => get.setSelf(isViewed())));\n      get.addFinalizer(subscribeDocumentActivity",
+        "      get.addFinalizer(subscribeDesktopAlerts(() => get.setSelf(isViewed())));\n      get.addFinalizer(subscribeDesktopInput(view, () => get.setSelf(isViewed())));\n      get.addFinalizer(subscribeDocumentActivity",
       );
       break;
     case "apps/server/src/talos/push.ts":
