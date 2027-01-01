@@ -1,0 +1,34 @@
+it.effect("only installs the confirmed version in the same desktop process", () => {
+  const version = "1.2.4";
+  const harness = makeHarness({
+    checkForUpdates: Effect.sync(() => harness.emit("update-available", { version })),
+    downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", { version })),
+  });
+  return Effect.scoped(
+    Effect.gen(function* () {
+      const updates = yield* DesktopUpdates.DesktopUpdates;
+      yield* updates.configure;
+      yield* TestClock.adjust("15 seconds");
+      const send = (command: ConnectedDesktopRequest["command"]) =>
+        handleDesktopUpdate(updates, {
+          type: "desktop-update",
+          requestId: "request",
+          platform: "darwin",
+          command,
+        });
+      const {
+        status: { desktopId, offer },
+      } = yield* send({ action: "status" });
+      assert.equal(offer, version);
+      assert.isFalse(
+        (yield* send({ action: "install", desktopId: "other", version })).status.accepted,
+      );
+      assert.isFalse(
+        (yield* send({ action: "install", desktopId, version: "1.2.5" })).status.accepted,
+      );
+      assert.deepEqual(harness.installSteps, []);
+      assert.isTrue((yield* send({ action: "prepare", desktopId, version })).status.prepared);
+      assert.isTrue((yield* send({ action: "install", desktopId, version })).status.accepted);
+    }),
+  ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+});

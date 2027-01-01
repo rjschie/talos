@@ -225,6 +225,13 @@ function transform(file, source, version = upstreamTag.slice(1), hasWrapped = tr
     text = text
       .replaceAll("t3-${version}-linux-", "talos-${version}-linux-")
       .replaceAll("t3-1.1.0-linux-", "talos-1.1.0-linux-");
+  if (file === "apps/server/src/cloud/selfUpdate.test.ts") {
+    // Pruning compares the running binary with the installed path. The archive still contains t3.
+    text = text.replace(
+      /(directory|input.servicePlistStarts|packageJson.version), "t3"\)/g,
+      '$1, "talos")',
+    );
+  }
   if (file === "scripts/install.sh" || file === "scripts/install.ps1") {
     text = text
       .replaceAll("t3 $", "Talos $")
@@ -803,6 +810,10 @@ Step "Setting up the`,
   text = require("./script-terminal.cjs")(file, text);
   text = require("./script-activity.cjs")(file, text);
   text = require("./script-close.cjs")(file, text);
+  // Older replay releases lack the current desktop socket retry and fleet update APIs.
+  if (!/^0\.1\.1[2-5]$/.test(version)) {
+    text = require("./connected-desktop/overlay.cjs")(file, text);
+  }
   return require("./import-overlay.cjs")(file, text);
 }
 

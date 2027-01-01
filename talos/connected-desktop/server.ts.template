@@ -1,0 +1,8 @@
+import * as NodeOS from "node:os";
+import { resolveDesktopAppControlAddress } from "@t3tools/shared/desktopAppControl";
+import {
+  ConnectedDesktopReply,
+  type ConnectedDesktopCommand,
+  type ConnectedDesktopStatus,
+} from "@t3tools/contracts/server";
+import { sendDesktopAppActivationRequest } from "../cli/app.ts";

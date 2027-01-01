@@ -1,0 +1,65 @@
+export interface DesktopTarget {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly desktopId: string;
+  readonly version: string;
+}
+
+type DesktopCall = (
+  environmentId: EnvironmentId,
+  input: ConnectedDesktopCommand,
+) => Promise<ConnectedDesktopStatus | null>;
+
+export async function discoverDesktops(
+  hosts: readonly Pick<DesktopTarget, "environmentId" | "label">[],
+  localId: string | null,
+  call: DesktopCall,
+  check: boolean,
+) {
+  const targets = new Map<string, DesktopTarget>();
+  await Promise.all(
+    hosts.map(async (host) => {
+      let status = await call(host.environmentId, { action: "status" });
+      if (!status || status.desktopId === localId) return;
+      if (check && !status.prepared) status = await call(host.environmentId, { action: "check" });
+      if (!status?.offer || status.desktopId === localId) return;
+      targets.set(status.desktopId, {
+        environmentId: host.environmentId,
+        label: host.label,
+        desktopId: status.desktopId,
+        version: status.offer,
+      });
+    }),
+  );
+  return Array.from(targets.values());
+}
+
+export async function prepareDesktops(
+  targets: readonly DesktopTarget[],
+  call: DesktopCall,
+  wait: () => Promise<void>,
+) {
+  const prepared = await Promise.all(
+    targets.map(async (target) => {
+      const { environmentId, desktopId, version } = target;
+      const status = await call(environmentId, { action: "prepare", desktopId, version });
+      return status?.desktopId === desktopId && status.offer === version && status.prepared;
+    }),
+  );
+  return (failed: ReadonlySet<EnvironmentId>) =>
+    Promise.all(
+      targets.map(async (target, index) => {
+        const { environmentId, desktopId, version } = target;
+        if (!prepared[index] || failed.has(environmentId)) return false;
+        const result = await call(environmentId, { action: "install", desktopId, version });
+        // Electron can quit before the socket flushes. Only the relaunched app proves success.
+        if (result && !result.accepted) return false;
+        for (let attempt = 0; attempt < 45; attempt++) {
+          await wait();
+          const status = await call(environmentId, { action: "status" });
+          if (status && status.desktopId !== desktopId) return status.currentVersion === version;
+        }
+        return false;
+      }),
+    );
+}
