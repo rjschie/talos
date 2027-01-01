@@ -1,0 +1,38 @@
+import { ConnectedDesktopRequest, type ConnectedDesktopReply } from "@t3tools/contracts/server";
+import { DesktopUpdates } from "../updates/DesktopUpdates.ts";
+import { nextRemoteDesktopUpdateStep } from "../updates/remoteUpdateFlow.ts";
+
+const isUpdateRequest = Schema.is(ConnectedDesktopRequest);
+export const handleDesktopUpdate = Effect.fn("DesktopAppActivation.update")(function* (
+  updates: DesktopUpdates["Service"],
+  { requestId, command }: ConnectedDesktopRequest,
+) {
+  if (command.action === "check") yield* updates.check("connected-desktop");
+  const state = yield* updates.getState;
+  const desktopId = state.desktopId;
+  if (!desktopId) return yield* Effect.die(new Error("Missing desktop instance ID"));
+  const step = nextRemoteDesktopUpdateStep(state, { checks: 1, downloads: 0 }, null);
+  const offer =
+    step.action === "install"
+      ? state.downloadedVersion
+      : step.action === "download"
+        ? state.availableVersion
+        : null;
+  let prepared = step.action === "install";
+  let accepted = false;
+  if ("desktopId" in command && command.desktopId === desktopId && offer === command.version) {
+    if (command.action === "prepare") {
+      if (!prepared) {
+        const result = yield* updates.download;
+        prepared = result.completed && result.state.downloadedVersion === offer;
+      }
+    } else if (prepared) {
+      const result = yield* updates.installPrepared(command.version);
+      accepted = result.accepted && !result.failed;
+    }
+  }
+  return {
+    requestId,
+    status: { desktopId, currentVersion: state.currentVersion, offer, prepared, accepted },
+  };
+});

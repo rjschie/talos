@@ -22,7 +22,10 @@ const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const watched = (file) => dirs.some((dir) => file.startsWith(dir + "/"));
 const overlayInput = (file) =>
   file.startsWith("talos/") &&
-  (file.endsWith(".cjs") || file === "talos/upstream" || file === "talos/links/wrangler.json");
+  (file.startsWith("talos/connected-desktop/") ||
+    file.endsWith(".cjs") ||
+    file === "talos/upstream" ||
+    file === "talos/links/wrangler.json");
 
 function regular(file) {
   return (

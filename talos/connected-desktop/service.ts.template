@@ -1,0 +1,33 @@
+const userId = yield * HostProcess.UserId;
+const connectedDesktop = Effect.fn("ServerSelfUpdate.connectedDesktop")(function* (
+  command: ConnectedDesktopCommand,
+) {
+  if (capability !== "boot-service") return yield* failWith("Background service required.");
+  const refusal = managedUpdateRefusal(
+    policy.document,
+    "version" in command ? cliReleaseChannelOf(command.version) : undefined,
+  );
+  if (refusal) return yield* failWith(refusal);
+  const address = resolveDesktopAppControlAddress({
+    stateDir: path.resolve(serverConfig.stateDir),
+    platform,
+    userId,
+    tempDir: NodeOS.tmpdir(),
+    joinPath: path.join,
+  });
+  const reply = yield* Effect.tryPromise({
+    try: () =>
+      sendDesktopAppActivationRequest(
+        {
+          address,
+          userId,
+          validate: Schema.is(ConnectedDesktopReply),
+          request: { type: "desktop-update", requestId: crypto.randomUUID(), platform, command },
+          timeoutMs: command.action === "status" ? 2500 : 600_000,
+        },
+        0,
+      ),
+    catch: (cause) => failWith("Desktop app unavailable.", cause),
+  });
+  return reply.status;
+});

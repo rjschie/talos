@@ -1,0 +1,45 @@
+const desktopCommand = useAtomCommand(serverEnvironment.connectedDesktop, { reportFailure: false });
+const desktopCall = async (
+  environmentId: DesktopTarget["environmentId"],
+  input: ConnectedDesktopCommand,
+) => {
+  const result = await desktopCommand({ environmentId, input });
+  return AsyncResult.isSuccess(result) ? result.value : null;
+};
+const hosts = machines.filter(
+  (machine) =>
+    !channelSwitch &&
+    machine.connected &&
+    machine.canMaintain &&
+    machine.serverConfig?.environment.capabilities.connectedDesktop === true,
+);
+const hostKey = JSON.stringify(hosts.map((host) => [host.environmentId, host.label]));
+const [offers, setOffers] = useState<DesktopTarget[]>([]);
+const generation = useRef(0);
+const refreshDesktops = async (check = false) => {
+  const request = ++generation.current;
+  const localId = await window.desktopBridge
+    ?.getUpdateState()
+    .then((s) => s.desktopId)
+    .catch(() => undefined);
+  if (isElectron && !localId) {
+    if (generation.current === request) setOffers([]);
+    return;
+  }
+  const next = await discoverDesktops(hosts, localId ?? null, desktopCall, check);
+  if (generation.current === request) setOffers(next);
+};
+const readOffers = useEffectEvent(() => refreshDesktops());
+// oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Desktop apps start and stop independently of their service connection.
+useEffect(() => {
+  if (hostKey === "[]") return;
+  void readOffers();
+  const timer = setInterval(() => void readOffers(), 60_000);
+  return () => {
+    generation.current++;
+    clearInterval(timer);
+  };
+}, [hostKey]);
+const desktops = offers.filter((target) =>
+  hosts.some((host) => host.environmentId === target.environmentId),
+);

@@ -1,0 +1,15 @@
+const failed = new Set<DesktopTarget["environmentId"]>();
+if (desktops.length) {
+  const finished = await Promise.all(outcome.servers);
+  finished.forEach((server, index) => {
+    if (server.outcome.status !== "updated") failed.add(servers[index]!.environmentId);
+  });
+}
+const desktopResults = await installDesktops(failed);
+if (desktops.length) {
+  setUpdateEverythingRun((run) => run && { ...run, updatingDesktops: false });
+  void refreshDesktops();
+}
+const desktopLabels = desktops.map(
+  (target) => target.label + " · " + resolve(msg("Desktop app")) + " " + target.version,
+);

@@ -1,0 +1,29 @@
+export const ConnectedDesktopCommand = Schema.Union([
+  Schema.Struct({ action: Schema.Literals(["status", "check"]) }),
+  Schema.Struct({
+    action: Schema.Literals(["prepare", "install"]),
+    desktopId: TrimmedNonEmptyString,
+    version: TrimmedNonEmptyString,
+  }),
+]);
+export type ConnectedDesktopCommand = typeof ConnectedDesktopCommand.Type;
+export const ConnectedDesktopStatus = Schema.Struct({
+  desktopId: TrimmedNonEmptyString,
+  currentVersion: TrimmedNonEmptyString,
+  offer: Schema.NullOr(TrimmedNonEmptyString),
+  prepared: Schema.Boolean,
+  accepted: Schema.Boolean,
+});
+export type ConnectedDesktopStatus = typeof ConnectedDesktopStatus.Type;
+export const ConnectedDesktopRequest = Schema.Struct({
+  type: Schema.Literal("desktop-update"),
+  requestId: TrimmedNonEmptyString,
+  platform: Schema.String,
+  command: ConnectedDesktopCommand,
+});
+export type ConnectedDesktopRequest = typeof ConnectedDesktopRequest.Type;
+export const ConnectedDesktopReply = Schema.Struct({
+  requestId: TrimmedNonEmptyString,
+  status: ConnectedDesktopStatus,
+});
+export type ConnectedDesktopReply = typeof ConnectedDesktopReply.Type;

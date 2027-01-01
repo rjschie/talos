@@ -1,0 +1,48 @@
+it("excludes this desktop, deduplicates other services and verifies the new process", async () => {
+  const hosts = ["here", "there", "alias"].map((label) => ({
+    label,
+    environmentId: EnvironmentId.make(label),
+  }));
+  const events: string[] = [];
+  const call: Parameters<typeof discoverDesktops>[2] = async (id, command) => {
+    events.push(command.action);
+    const restarted = events.includes("install");
+    return {
+      desktopId: id === "here" ? "local" : restarted ? "new" : "remote",
+      currentVersion: restarted ? "2.0.0" : "1.0.0",
+      offer: "2.0.0",
+      prepared: true,
+      accepted: true,
+    };
+  };
+  const targets = await discoverDesktops(hosts, "local", call, false);
+  expect(targets.map((t) => t.desktopId)).toEqual(["remote"]);
+  const install = await prepareDesktops(targets, call, async () => {});
+  events.push("server");
+  expect(await install(new Set())).toEqual([true]);
+  expect(events.slice(-4)).toEqual(["prepare", "server", "install", "status"]);
+});
+
+it("never installs a stale offer or restarts the app after a failed server update", async () => {
+  const targets = ["changed", "failed"].map((label) => ({
+    label,
+    environmentId: EnvironmentId.make(label),
+    desktopId: label,
+    version: "2.0.0",
+  }));
+  const install = await prepareDesktops(
+    targets,
+    async (id, command) => {
+      expect(command.action).toBe("prepare");
+      return {
+        desktopId: id,
+        currentVersion: "1.0.0",
+        offer: id === "changed" ? "2.1.0" : "2.0.0",
+        prepared: true,
+        accepted: false,
+      };
+    },
+    async () => {},
+  );
+  expect(await install(new Set([EnvironmentId.make("failed")]))).toEqual([false, false]);
+});
