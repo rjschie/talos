@@ -89,14 +89,18 @@ for ((i=0; i<90; i++)); do
   kill -0 "$metro" "$watcher"
   if curl -fs --max-time 2 "http://127.0.0.1:$port/status" | grep -q packager-status:running; then
     for ((attempt=0; attempt<100; attempt++)); do
-      locked=$(xcrun devicectl device info lockState --device "$device" --json-output /dev/stdout 2>/dev/null |
-        jq -r '.result.passcodeRequired')
-      [[ "$locked" == true ]] || break
-      if ((attempt == 0)); then echo "Unlock your iPhone to launch Talos Dev."; fi
+      kill -0 "$metro" "$watcher"
+      if xcrun devicectl device info lockState --timeout 5 --device "$device" --json-output /dev/stdout 2>/dev/null |
+        jq -e '.result.passcodeRequired == false' >/dev/null; then
+        if xcrun devicectl device process launch --device "$device" --terminate-existing \
+          --payload-url "talos-dev://expo-development-client/?url=http%3A%2F%2F$host%3A$port" com.rjschie.talos.dev; then
+          break
+        fi
+      fi
+      if ((attempt == 0)); then echo "Connect and unlock your iPhone to launch Talos Dev."; fi
       sleep 3
     done
-    xcrun devicectl device process launch --device "$device" --terminate-existing \
-      --payload-url "talos-dev://expo-development-client/?url=http%3A%2F%2F$host%3A$port" com.rjschie.talos.dev
+    if ((attempt == 100)); then echo "Open Talos Dev and connect to http://$host:$port"; fi
     wait "$metro"
     exit
   fi
