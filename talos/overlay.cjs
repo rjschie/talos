@@ -905,6 +905,7 @@ const APP_BUNDLE_ID =`,
   text = require("./script-terminal.cjs")(file, text);
   text = require("./script-activity.cjs")(file, text);
   text = require("./script-close.cjs")(file, text);
+  if (!/^0\.1\.1[2-7]$/.test(version)) text = require("./cycle-workspace.cjs")(file, text);
   // Older replay releases lack the current desktop socket retry and fleet update APIs.
   if (!/^0\.1\.1[2-5]$/.test(version)) {
     text = require("./connected-desktop/overlay.cjs")(file, text);
