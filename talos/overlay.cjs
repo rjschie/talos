@@ -668,8 +668,19 @@ function ConnectLaunch() {
     );
   if (devBuild && file === "scripts/dev-runner.ts") {
     const wait = "Effect.raceFirst(enforceDevMemoryLimit(memoryLimitBytes)),";
-    assert.ok(text.includes(wait), file);
+    const spawn = 'const spawnCommand = yield* resolveSpawnCommand("vp", args, { env });';
+    assert.ok(text.includes(spawn) && text.includes(wait), file);
     text = text
+      .replace(
+        spawn,
+        `const spawnCommand = env.TALOS_DEV_SESSION && (yield* HostProcess.Platform) !== "win32"
+    ? {
+        command: process.execPath,
+        args: ["--import", "./talos/dev-parent.mjs", "node_modules/vite-plus/bin/vp", ...args],
+        shell: false,
+      }
+    : yield* resolveSpawnCommand("vp", args, { env });`,
+      )
       .replace("import * as Schema", 'import * as Stream from "effect/Stream";\nimport * as Schema')
       .replace(
         'input.mode !== "dev:server" &&',

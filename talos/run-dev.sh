@@ -14,7 +14,7 @@ export RUSTUP_TOOLCHAIN=1.95.0
 export T3CODE_DESKTOP_KEEP_OTHER_DEV_APPS=1
 unset T3CODE_DESKTOP_DEV_REMOTE_T3_SERVER_ENTRY_PATH T3CODE_DESKTOP_HTTPS_ENDPOINTS
 launcherThread=${T3CODE_THREAD_ID:-}
-if [[ $mode == dev && -n ${T3CODE_THREAD_ID:-} ]]; then export TALOS_DEV_THREAD_ID="$T3CODE_THREAD_ID"; fi
+if [[ -n "$launcherThread" ]]; then export TALOS_DEV_THREAD_ID="$launcherThread"; fi
 if [[ $mode == dev:desktop && -n ${T3CODE_THREAD_ID:-}${CODEX_THREAD_ID:-} ]]; then
   export TALOS_DEV_BACKGROUND="${TALOS_DEV_BACKGROUND:-1}"
 fi
