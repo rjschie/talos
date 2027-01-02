@@ -902,6 +902,7 @@ const APP_BUNDLE_ID =`,
   }
   text = privacy.transform(file, text);
   text = require("./project-config.cjs")(file, text);
+  if (!/^0\.1\.1[2-7]$/.test(version)) text = require("./draft-project-icon.cjs")(file, text);
   text = require("./script-terminal.cjs")(file, text);
   text = require("./script-activity.cjs")(file, text);
   text = require("./script-close.cjs")(file, text);
