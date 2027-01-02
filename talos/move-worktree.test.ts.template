@@ -1,0 +1,59 @@
+for (const askAgentToMoveChanges of [true, false]) {
+  it.live(
+    "moving a local thread waits for setup " + (askAgentToMoveChanges ? "and asks the agent to move edits" : "without sending a message"),
+    () =>
+      withGitRepo("move-local-", ({ repo }) =>
+        Effect.gen(function* () {
+          const entered = yield* Deferred.make<void>();
+          const resume = yield* Deferred.make<void>();
+          const fixture = makeLaunchFixture({
+            workspaceRoot: repo,
+            runSetup: () => Deferred.succeed(entered, undefined).pipe(
+              Effect.andThen(Deferred.await(resume)),
+              Effect.as({ status: "no-script" as const }),
+            ),
+          });
+          yield* Effect.gen(function* () {
+            const launches = yield* ThreadLaunch.ThreadLaunchService;
+            const threads = yield* ThreadManagement.ThreadManagementService;
+            const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+            const projects = yield* ProjectService.ProjectService;
+            yield* projects.create({
+              projectId,
+              commandId: CommandId.make("move-project"),
+              title: "Move",
+              workspaceRoot: repo,
+            });
+            const fs = yield* FileSystem.FileSystem;
+            yield* fs.writeFileString(repo + "/local", "keep");
+            const { threadId } = yield* launches.launch(launchInput({ command: "move-local" }));
+            const shell = yield* threads.getThreadShell(threadId);
+            const cwd = yield* launches.moveToWorktree(shell!, {
+              baseRef: "main",
+              branch: "feature/moved",
+              askAgentToMoveChanges,
+            });
+            yield* Deferred.await(entered);
+            assert.equal((yield* threads.getThreadProjection(threadId)).messages.length, 0);
+            yield* Deferred.succeed(resume, undefined);
+            const setup = yield* tracker.stream({ threadId }).pipe(
+              Stream.filter((snapshot) => snapshot !== null && snapshot.phase !== "running"),
+              Stream.runHead,
+              Effect.map(Option.getOrThrow),
+            );
+            assert.equal(setup!.phase, "done");
+            assert.deepEqual(fixture.setupCalls.map((call) => call.worktreePath), [cwd]);
+            const projection = yield* threads.getThreadProjection(threadId);
+            assert.equal(projection.thread.worktreePath, cwd);
+            assert.equal(projection.messages.length, askAgentToMoveChanges ? 1 : 0);
+            if (askAgentToMoveChanges) {
+              assert.include(projection.messages[0]!.text, repo);
+              assert.equal(projection.checkpointScopes.at(-1)?.cwd, cwd);
+            }
+            assert.isFalse(yield* fs.exists(cwd + "/local"));
+            assert.equal(yield* fs.readFileString(repo + "/local"), "keep");
+          }).pipe(Effect.provide(fixture.layer));
+        }),
+      ),
+  );
+}

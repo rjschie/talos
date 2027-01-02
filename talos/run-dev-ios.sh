@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
+case "${1:-}" in
+  "") launchPhone=1 ;;
+  --no-launch) launchPhone=0 ;;
+  *) echo "Usage: bash talos/run-dev-ios.sh [--no-launch]" >&2; exit 2 ;;
+esac
 source "$(dirname "$0")/dev-snapshot.sh" ios
 unset T3CODE_IOS_PERSONAL_TEAM TALOS_IOS_OTA
 export EXPO_NO_GIT_STATUS=1 EXPO_NO_TELEMETRY=1 APP_VARIANT=development
@@ -17,6 +22,12 @@ if [[ -z ${TALOS_APPLE_TEAM_ID:-} ]]; then
 fi
 [[ "$TALOS_APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ ]] || { echo "Set TALOS_APPLE_TEAM_ID"; exit 1; }
 export TALOS_APPLE_TEAM_ID
+desktop="$root/.talos/dev"
+if [[ ! -f "$desktop/run.lock" ]] || ! kill -0 "$(cat "$desktop/run.lock")" 2>/dev/null; then
+  echo "Starting this checkout's Talos Dev environment"
+  TALOS_DEV_BACKGROUND=1 bash "$root/talos/run-dev.sh" >"$dev/desktop.log" 2>&1 &
+  iosDesktopPid=$!
+fi
 CI=true pnpm_config_strict_peer_dependencies=false pnpm --filter @t3tools/monorepo \
   --filter "@t3tools/mobile..." install --frozen-lockfile
 node talos/prepare.cjs --mobile
@@ -81,13 +92,24 @@ watcher=$!
 cd apps/mobile
 host=${REACT_NATIVE_PACKAGER_HOSTNAME:-$(ipconfig getifaddr "$(route -n get default | awk '/interface:/ {print $2}')")}
 port=$(node -e 'const s = require("node:net").createServer(); s.listen(0, () => { console.log(s.address().port); s.close(); })')
-export REACT_NATIVE_PACKAGER_HOSTNAME="$host"
+# Let Expo use the request host for bundle URLs on both Wi-Fi and Tailscale.
+unset REACT_NATIVE_PACKAGER_HOSTNAME
+bash "$root/talos/pair-dev-ios.sh" "$device" "$host"
+EXPO_PUBLIC_TALOS_DEV_ENVIRONMENT_ID=$(cat "$desktop/profile/userdata/environment-id")
+export EXPO_PUBLIC_TALOS_DEV_ENVIRONMENT_ID
 echo "Talos Dev Metro: http://$host:$port"
+tailnet=$(tailscale ip -4 2>/dev/null | head -1 || true)
+if [[ -n $tailnet && $tailnet != "$host" ]]; then echo "Metro over Tailscale: http://$tailnet:$port"; fi
 node_modules/.bin/expo start --dev-client --scheme talos-dev --lan --port "$port" &
 metro=$!
 for ((i=0; i<90; i++)); do
   kill -0 "$metro" "$watcher"
   if curl -fs --max-time 2 "http://127.0.0.1:$port/status" | grep -q packager-status:running; then
+    if [[ $launchPhone == 0 ]]; then
+      echo "Metro ready for manual launch"
+      wait "$metro"
+      exit
+    fi
     for ((attempt=0; attempt<100; attempt++)); do
       locked=$(xcrun devicectl device info lockState --device "$device" --json-output /dev/stdout 2>/dev/null |
         jq -r '.result.passcodeRequired')

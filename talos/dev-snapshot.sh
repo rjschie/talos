@@ -30,6 +30,16 @@ cleanup() {
     rm -rf "$snapshot"
   fi
   rm -f "$dev/preparing" "$dev/run.lock"
+  if [[ "$dev" == "$root/.talos/ios" ]]; then
+    local ready="$root/.talos/dev/build/apps/server/node_modules/.talos-server-ready"
+    if [[ -n ${iosDesktopPid:-} && $(cat "$root/.talos/dev/run.lock" 2>/dev/null || true) == "$iosDesktopPid" ]]; then
+      local snapshotGit
+      snapshotGit=$(sed -n 's/^gitdir: //p' "$root/.talos/dev/build/.git" 2>/dev/null || true)
+      if [[ -n "$snapshotGit" && -d "$snapshotGit" ]]; then touch "$(dirname "$snapshotGit")/quit"; fi
+    elif [[ -d "$(dirname "$ready")" ]]; then
+      touch "$ready"
+    fi
+  fi
 }
 snapshot=
 studioPid=
