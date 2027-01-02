@@ -47,36 +47,42 @@ module.exports = function scriptActivity(file, source) {
       return yield* writeOnce(input, viewerId, canWrite);
     }
     const { threadId, terminalId } = input;
-    const { sessionGeneration } = yield* requireSession(threadId, terminalId);
-    const result = yield* Effect.result(writeOnce(input, viewerId));
-    if (Result.isSuccess(result)) return result.success;
-    const error = result.failure;
-    if (error._tag !== "TerminalNotRunningError") return yield* error;
+    let { sessionGeneration } = yield* requireSession(threadId, terminalId);
+    let result = yield* Effect.result(writeOnce(input, viewerId));
+    // Two shells can exit back to back during startup. Back off outside the thread lock.
+    for (const delay of [0, 500]) {
+      if (Result.isSuccess(result)) return result.success;
+      const error = result.failure;
+      if (error._tag !== "TerminalNotRunningError") return yield* error;
+      if (delay) yield* Effect.sleep(delay);
 
-    // Retry only a shell that exited before receiving any input. Never replay a command.
-    const reopened = yield* withThreadLock(
-      threadId,
-      Effect.gen(function* () {
-        const session = yield* requireSession(threadId, terminalId);
-        if (
-          session.sessionGeneration !== sessionGeneration ||
-          session.status !== "exited" ||
-          session.inputCount !== 0
-        ) {
-          return yield* error;
-        }
-        return yield* openLocked({
-          threadId,
-          terminalId,
-          cwd: session.cwd,
-          worktreePath: session.worktreePath,
-          ...(session.runtimeEnv ? { env: session.runtimeEnv } : {}),
-          unsetEnv: session.runtimeUnsetEnv,
-        });
-      }),
-    );
-    if (reopened.pid === null) return yield* error;
-    return yield* writeOnce({ ...input, expectedPid: reopened.pid }, viewerId);
+      const reopened = yield* withThreadLock(
+        threadId,
+        Effect.gen(function* () {
+          const session = yield* requireSession(threadId, terminalId);
+          if (
+            session.sessionGeneration !== sessionGeneration ||
+            session.status !== "exited" ||
+            session.inputCount !== 0
+          ) {
+            return yield* error;
+          }
+          return yield* openLocked({
+            threadId,
+            terminalId,
+            cwd: session.cwd,
+            worktreePath: session.worktreePath,
+            ...(session.runtimeEnv ? { env: session.runtimeEnv } : {}),
+            unsetEnv: session.runtimeUnsetEnv,
+          });
+        }),
+      );
+      if (reopened.pid === null || !reopened.sessionGeneration) return yield* error;
+      sessionGeneration = reopened.sessionGeneration;
+      result = yield* Effect.result(writeOnce({ ...input, expectedPid: reopened.pid }, viewerId));
+    }
+    if (Result.isFailure(result)) return yield* result.failure;
+    return result.success;
   });
 
 $&`,
@@ -129,9 +135,17 @@ ${block.replaceAll("Deferred.await(raw)", "waitForShell")}`,
       if (text.includes("holds a new shell's overlong command")) {
         edit(
           '  it.effect.each(["raw", "close", "deadline"] as const)(',
-          `  it.effect("reopens an unused shell that exited before the first project script write", () =>
+          `  it.effect("delivers a project script once after two shells exit during startup", () =>
     Effect.gen(function* () {
-      const { manager, ptyAdapter } = yield* createManager(5);
+      const probing = yield* Deferred.make<void>();
+      const ptyAdapter = new FakePtyAdapter();
+      const { manager } = yield* createManager(5, {
+        ptyAdapter,
+        canonicalInput: () =>
+          ptyAdapter.processes.length === 2
+            ? Deferred.succeed(probing, undefined).pipe(Effect.as(true))
+            : Effect.succeed(false),
+      });
       const exited = yield* Deferred.make<void>();
       const unsubscribe = yield* manager.subscribe((event) =>
         event.type === "exited"
@@ -143,14 +157,20 @@ ${block.replaceAll("Deferred.await(raw)", "waitForShell")}`,
       ptyAdapter.processes[0]!.emitExit({ exitCode: 1, signal: 0 });
       yield* Deferred.await(exited);
       const data = " bash dev.sh\\r";
-      yield* manager.write({
+      const pending = yield* manager.write({
         threadId: "thread-1",
         terminalId: DEFAULT_TERMINAL_ID,
         data,
         projectScriptId: "dev",
-      });
-      expect(ptyAdapter.processes.map((shell) => shell.writes)).toEqual([[], [data]]);
-    }).pipe(Effect.provide(layerWithHostPlatform("linux"))),
+      }).pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* Deferred.await(probing);
+      ptyAdapter.processes[1]!.emitExit({ exitCode: 1, signal: 0 });
+      yield* TestClock.adjust("3 seconds");
+      yield* Fiber.join(pending);
+      const shell = ptyAdapter.processes[2]!;
+      shell.onKill = () => shell.emitExit({ exitCode: 0, signal: 0 });
+      expect(ptyAdapter.processes.map((shell) => shell.writes)).toEqual([[], [], [data]]);
+    }).pipe(Effect.provide([TestClock.layer(), layerWithHostPlatform("linux")])),
   );
 
   it.effect("holds a project script through shell startup but lets typed answers through", () =>
