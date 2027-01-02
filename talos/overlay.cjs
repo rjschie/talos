@@ -578,6 +578,83 @@ export const devLabel = devTitle || devBranch?.split("/").pop()?.replace(/[-_]+/
       'import { useDevStudio } from "./useDevStudio";\n' +
       text.replace(primary, primary + "\n  useDevStudio(environmentId);");
   }
+  if (devBuild && file === "apps/server/src/cli/config.ts") {
+    const start = "  const privateNetworkOnly =\n    Option.isNone(explicitHost) &&";
+    const end = "  const host = Option.getOrElse(explicitHost, () =>";
+    assert.ok(text.includes(start) && text.includes(end), file);
+    // The physical phone launcher holds this checkout's lock for Metro's lifetime.
+    text = text
+      .replace(
+        start,
+        `  const phoneSession = devUrl !== undefined &&
+    path.basename(baseDir) === "profile" && path.basename(path.dirname(baseDir)) === "dev" &&
+    path.basename(path.resolve(baseDir, "../..")) === ".talos" &&
+    (yield* fs.readFileString(path.resolve(baseDir, "../../ios/run.lock")).pipe(
+      Effect.map((value) => {
+        if (!/^[1-9][0-9]*$/.test(value.trim())) return false;
+        try { process.kill(Number(value), 0); return true; } catch { return false; }
+      }),
+      Effect.orElseSucceed(() => false),
+    ));
+  const privateNetworkOnly = phoneSession ||
+    Option.isNone(explicitHost) &&`,
+      )
+      .replace(
+        end,
+        '  const host = phoneSession ? "0.0.0.0" : Option.getOrElse(explicitHost, () =>',
+      );
+  }
+  if (devBuild && file === "apps/mobile/src/App.tsx") {
+    const launch = "function ConnectLaunch() {";
+    const pending = "const pending = !isSignedIn &&";
+    assert.ok(text.includes(launch) && text.includes(pending), file);
+    text =
+      `import { File as DevFile, Paths as DevPaths } from "expo-file-system";
+import { EnvironmentId as DevEnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { pairEnvironment as pairDevEnvironment } from "./state/use-remote-environment-registry";
+` +
+      text
+        .replace(
+          launch,
+          `// Installed only into this dev client's sandbox, never served by Metro.
+function readDevPairing() {
+  if (!__DEV__ || Platform.OS !== "ios") return null;
+  try {
+    const file = new DevFile(DevPaths.cache, "talos-dev-pairing.json");
+    if (!file.exists) return null;
+    const data = JSON.parse(file.textSync()) as { id: string; urls: string[]; expires: string };
+    if (data.id !== process.env.EXPO_PUBLIC_TALOS_DEV_ENVIRONMENT_ID) return null;
+    file.delete();
+    if (Date.parse(data.expires) > Date.now() && data.id && Array.isArray(data.urls)) return data;
+  } catch {
+    console.warn("Could not load Talos Dev pairing.");
+  }
+  return null;
+}
+
+const devPairing = readDevPairing();
+const devConnection = devPairing && Promise.any(devPairing.urls.map(async (url) => {
+  const result = await pairDevEnvironment(url, DevEnvironmentId.make(devPairing.id));
+  if (!result.ok) throw new Error("Could not connect");
+})).then(() => true, () => false);
+
+function ConnectLaunch() {
+  const [pairing, setPairing] = useState(devConnection !== null);
+  useEffect(() => {
+    if (!devConnection) return;
+    let mounted = true;
+    void devConnection.then((connected) => {
+      if (!mounted) return;
+      setPairing(false);
+      if (!connected) {
+        console.warn("Talos Dev could not pair with this checkout. Run the iPhone script again.");
+      }
+    });
+    return () => { mounted = false; };
+  }, []);`,
+        )
+        .replace(pending, "const pending = pairing || !isSignedIn &&");
+  }
   if (devBuild && file === "apps/mobile/src/persistence/mobile-preferences.ts")
     text = text.replace(
       "parsed === null ? {} : sanitizePreferences(parsed)",
@@ -918,7 +995,8 @@ const APP_BUNDLE_ID =`,
   // Earlier releases lack the quiet-mode switch.
   if (/^0\.1\.1[2-6]$/.test(version)) return text;
   const notified = notifications.transform(file, text);
-  return version === "0.1.17" ? notified : require("./push/overlay.cjs")(file, notified);
+  if (version === "0.1.17") return notified;
+  return require("./move-worktree.cjs")(file, require("./push/overlay.cjs")(file, notified));
 }
 
 function isSource(file) {
