@@ -89,6 +89,7 @@ function mobileConfig(source, version) {
 }
 
 function transform(file, source, version = upstreamTag.slice(1), hasWrapped = true) {
+  if (!/^0\.1\.1[2-7]$/.test(version)) source = require("./scroll-to-prompt.cjs")(file, source);
   // Stable releases through v0.1.17 predate the shared composer search and issue scopes.
   if (!/^0\.1\.1[2-6]$/.test(version)) source = require("./composer-issues.cjs")(file, source);
   if (file === "apps/web/src/index.css") {
